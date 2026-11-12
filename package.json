@@ -33,6 +33,7 @@
     "date-fns": "^4.4.0",
     "echarts": "^6.1.0",
     "echarts-for-react": "^3.0.6",
+    "framer-motion": "^14.13.0",
     "lucide-react": "^1.33.0",
     "react": "^19.0.0",
     "react-day-picker": "^10.0.1",
