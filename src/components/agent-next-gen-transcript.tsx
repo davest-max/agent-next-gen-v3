@@ -1693,6 +1693,7 @@ export function TranscriptSessionSeparator({
   onCancelClose,
   messageCount,
   outcome,
+  hideOutcome,
   onDismiss,
   channelClosed,
   isCurrentSession,
@@ -1863,6 +1864,9 @@ showViewDetails = true,
    *  Outcome popover, since there's no real per-historical-session outcome
    *  state to back one. */
   outcome?: ChannelOutcomeConfig;
+  /** Hides the whole Outcome control (real popover or static fallback) —
+   *  used for an incoming call that hasn't been accepted yet. */
+  hideOutcome?: boolean;
   /** Real "Unassign & Dismiss" button, immediately right of the status tag
    *  — per explicit request. Same "current session only" scoping as
    *  `outcome` above (see `InteractionTranscript`'s own `onDismissChannel`
@@ -2434,7 +2438,7 @@ showViewDetails?: boolean;
                 <TransferIcon />
               </Button>
             )}
-            {!isNewThread && (outcome && !isClosed ? (
+            {!isNewThread && !hideOutcome && (outcome && !isClosed ? (
               // Shared with the LeftNav's own `ChannelRow` Outcome button —
               // lyra-ui's `OutcomePanel` owns the Status/Tags/Disposition/
               // Summary form (and the Resolution dropdown's own local
@@ -2853,6 +2857,7 @@ export function InteractionTranscript({
   onCurrentStatusChange,
   outcomeOpen,
   onOutcomeOpenChange,
+  hideOutcome,
   outcomeTags,
   onOutcomeTagsChange,
   outcomeDispositionCode,
@@ -3153,6 +3158,8 @@ export function InteractionTranscript({
    */
   outcomeOpen?: boolean;
   onOutcomeOpenChange?: (open: boolean) => void;
+  /** Hides the current session's Outcome control (see `TranscriptSessionSeparator`'s own `hideOutcome`). */
+  hideOutcome?: boolean;
   outcomeTags?: string[];
   onOutcomeTagsChange?: (tags: string[]) => void;
   outcomeDispositionCode?: string;
@@ -4284,6 +4291,7 @@ export function InteractionTranscript({
                   // for the "Status" field, same as the LeftNav's
                   // `ChannelRow` Outcome button does for this same channel's
                   // own `interaction.channelStatuses` entry/`handleInteractionStatusChange`.
+                  hideOutcome={hideOutcome && session.id === lastSessionId}
                   outcome={
                     session.id === lastSessionId && outcomeOpen !== undefined
                       ? {

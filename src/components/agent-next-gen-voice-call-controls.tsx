@@ -109,6 +109,7 @@ import {
   Badge,
   Button,
   InfoIcon,
+  Input,
   KebabMenuButton,
   PanelHeader,
   Popover,
@@ -305,28 +306,66 @@ const CompactCallControlButton = React.forwardRef<
 });
 CompactCallControlButton.displayName = "CompactCallControlButton";
 
-/** Plain 3x4 dialpad — Keypad's own popover body, shared by both the wide
- *  and compact renderings. Each digit press just appends to this popover's
- *  own local display (no real DTMF tone/signal to send in this prototype);
- *  `Clear` resets it. Closes on outside click/Escape like any other plain,
- *  uncontrolled `Popover`. */
+/** Standard phone keypad letters (ITU E.161 layout). `1`, `*`, `#` have none. */
+const DIAL_KEYS: { digit: string; letters: string }[] = [
+  { digit: "1", letters: "" },
+  { digit: "2", letters: "ABC" },
+  { digit: "3", letters: "DEF" },
+  { digit: "4", letters: "GHI" },
+  { digit: "5", letters: "JKL" },
+  { digit: "6", letters: "MNO" },
+  { digit: "7", letters: "PQRS" },
+  { digit: "8", letters: "TUV" },
+  { digit: "9", letters: "WXYZ" },
+  { digit: "*", letters: "" },
+  { digit: "0", letters: "+" },
+  { digit: "#", letters: "" },
+];
+
+/** Keypad's own popover body, shared by both the wide and compact renderings.
+ *  The text field and the grid both feed one `digits` string. Each digit is
+ *  sent as its tone the moment it's entered (tapped, or typed into the field),
+ *  so an IVR hears it in real time. Deleting from the field only edits what's
+ *  shown; a tone already sent can't be recalled. No real telephony in this
+ *  prototype, so sending is local display only (same as the rest of this
+ *  file's placeholder controls). `Clear` resets the display only. */
 function DialPad() {
   const [digits, setDigits] = useState("");
-  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
+  const sendTones = (added: string) => {
+    // Placeholder: a real build sends DTMF for each character in `added`.
+  };
+  const pressKey = (key: string) => {
+    setDigits((d) => d + key);
+    sendTones(key);
+  };
+  const handleFieldChange = (value: string) => {
+    const filtered = value.replace(/[^0-9*#]/g, "");
+    if (filtered.length > digits.length && filtered.startsWith(digits)) {
+      sendTones(filtered.slice(digits.length));
+    }
+    setDigits(filtered);
+  };
   return (
     <div className="flex flex-col gap-3 p-3 w-[220px]">
-      <div className="lyra-body-md-emphasis text-lyra-fg-default text-center min-h-[24px] tracking-wider">
-        {digits || <span className="text-lyra-fg-secondary">Enter digits</span>}
-      </div>
+      <Input
+        value={digits}
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleFieldChange(e.target.value)}
+        inputMode="tel"
+        placeholder="Enter digits"
+        aria-label="Digits to send"
+        className="text-center tracking-wider"
+      />
       <div className="grid grid-cols-3 gap-2">
-        {keys.map((key) => (
+        {DIAL_KEYS.map(({ digit, letters }) => (
           <Button
-            key={key}
+            key={digit}
             variant="outline"
-            className="h-10 w-full lyra-body-md-emphasis"
-            onClick={() => setDigits((d) => d + key)}
+            aria-label={letters ? `${digit} ${letters}` : digit}
+            className="h-12 w-full flex-col gap-0 p-0 leading-none"
+            onClick={() => pressKey(digit)}
           >
-            {key}
+            <span className="lyra-body-md-emphasis">{digit}</span>
+            {letters && <span className="lyra-body-xs text-lyra-fg-secondary tracking-widest">{letters}</span>}
           </Button>
         ))}
       </div>
@@ -1139,7 +1178,7 @@ export function VoiceCallControls({
           {onHold && onHoldElapsedSeconds !== undefined && (
             <Badge
               shape="pill"
-              color={onHoldElapsedSeconds >= 30 ? "critical" : onHoldElapsedSeconds >= 15 ? "warning" : "success"}
+              color="critical"
               variant="subtle"
               fontSize={12}
               icon={<Pause strokeWidth={2} />}
@@ -1202,7 +1241,7 @@ export function VoiceCallControls({
                 aria-label={onHold ? "Resume" : "Hold"}
                 className={
                   onHold
-                    ? "text-lyra-status-warning-strong bg-lyra-status-warning-subtle hover:text-lyra-status-warning-strong"
+                    ? "text-lyra-status-critical-strong bg-lyra-status-critical-subtle hover:text-lyra-status-critical-strong"
                     : undefined
                 }
                 onClick={() => {
@@ -1219,7 +1258,7 @@ export function VoiceCallControls({
               active={onHold}
               className={
                 onHold
-                  ? "text-lyra-status-warning-strong bg-lyra-status-warning-subtle hover:text-lyra-status-warning-strong"
+                  ? "text-lyra-status-critical-strong bg-lyra-status-critical-subtle hover:text-lyra-status-critical-strong"
                   : undefined
               }
               onClick={() => {

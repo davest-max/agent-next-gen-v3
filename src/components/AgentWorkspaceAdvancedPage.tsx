@@ -2177,13 +2177,9 @@ export function AgentWorkspaceAdvancedPage({
   // Seconds left before an unanswered ringing call auto-returns to the queue. Counts down only while ringing.
   const TOM_LEWIS_RING_SECONDS = 30;
   const [tomLewisRingSeconds, setTomLewisRingSeconds] = useState(TOM_LEWIS_RING_SECONDS);
-  // The countdown shown on the ringing call (card header and channel row). Red under 10 seconds.
+  // The countdown shown on the ringing call (card header and channel row). Always red.
   const renderTomLewisRingTimer = () => (
-    <span
-      className={
-        tomLewisRingSeconds <= 10 ? "tabular-nums font-medium text-lyra-status-critical-strong" : "tabular-nums"
-      }
-    >
+    <span className="tabular-nums text-lyra-status-critical-strong">
       {`00:${String(tomLewisRingSeconds).padStart(2, "0")}`}
     </span>
   );
@@ -2773,14 +2769,18 @@ export function AgentWorkspaceAdvancedPage({
   const activeChannelAwaitingSeverity: "success" | "warning" | "critical" | undefined = activeChannel?.awaitingResponse
     ? getAwaitingSeverity(clockTick - (activeChannel.lastCustomerMessageTick ?? activeChannel.startTick))
     : undefined;
-  // Hold SLA for the ACTIVE voice channel: a held call escalates to "warning"
-  // at 15s and "critical" at 30s (lyra-ui's `getHoldSeverity`, same
-  // thresholds as every hold-time badge). Drives the inline alert banner
-  // below, same style as the chat awaiting-SLA banner. `undefined` unless
-  // the active channel is a voice call currently on hold.
+  // Hold SLA banner tiers for the ACTIVE voice channel (app-local, not the
+  // hold timer's colour — every hold timer stays red via lyra-ui's
+  // `getHoldSeverity`). Hidden under 15s, "warning" from 15s, "critical"
+  // (error) from 30s. `undefined` unless the active channel is on hold.
+  const HOLD_BANNER_WARNING_SECONDS = 15;
+  const HOLD_BANNER_CRITICAL_SECONDS = 30;
   const activeChannelHoldSeverity: "success" | "warning" | "critical" | undefined =
     activeChannel?.type === "voice" && activeChannel.heldByAgent && activeChannel.heldSinceTick !== undefined
-      ? getHoldSeverity(clockTick - activeChannel.heldSinceTick)
+      ? (() => {
+          const s = clockTick - activeChannel.heldSinceTick;
+          return s >= HOLD_BANNER_CRITICAL_SECONDS ? "critical" : s >= HOLD_BANNER_WARNING_SECONDS ? "warning" : "success";
+        })()
       : undefined;
   // "interactions" removed from this page's own tab set — that content
   // moved to the Search right panel instead (see `searchContent`'s own
@@ -9821,7 +9821,7 @@ export function AgentWorkspaceAdvancedPage({
                     }}
                     className={
                       interaction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging
-                        ? `relative w-fit mb-2 rounded-lyra-sm [&>*]:mb-0 [&_button:has(.text-lyra-status-info-strong)]:hidden ${
+                        ? `relative w-full mb-2 rounded-lyra-sm [&>*]:mb-0 [&_button:has(.text-lyra-status-info-strong)]:hidden ${
                             tomLewisCallLeaving ? "animate-wipe-left" : ""
                           }`
                         : undefined
@@ -10020,13 +10020,6 @@ export function AgentWorkspaceAdvancedPage({
                     currentChannelKey={currentId}
                     onCurrentChannelChange={(key) => handleChannelSelect(interaction.id, key)}
                   />
-                  )}
-                  {interaction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging && tomLewisRingSeconds <= 10 && !tomLewisCallLeaving && !tomLewisOutcomeNote && (
-                    // Red border and glow appear together, under 10 seconds. The overlay matches the tile's box exactly.
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-lyra-sm border-2 border-lyra-status-critical-strong motion-reduce:animate-none animate-ring-urgent"
-                    />
                   )}
                   </div>
                 );
@@ -11457,9 +11450,8 @@ export function AgentWorkspaceAdvancedPage({
                             </InlineNotification>
                           </div>
                         )}
-                        {/* Hold SLA banner — voice calls on hold: same inline
-                            alert style as the chat SLA banner above, warning
-                            at 15s on hold, error at 30s. */}
+                        {/* Hold SLA banner — voice calls on hold: hidden until
+                            15s, warning from 15s, error from 30s. */}
                         {!activeInteraction.closed &&
                           !activeInteraction.voiceCallEnded &&
                           (activeChannelHoldSeverity === "warning" || activeChannelHoldSeverity === "critical") && (
@@ -11810,6 +11802,8 @@ export function AgentWorkspaceAdvancedPage({
                           // call site uses) — see `InteractionTranscript`'s
                           // own outcome props' doc comment.
                           outcomeOpen={outcomeDraftKey === activeChannelOutcomeKey && outcomeDraftSource === "transcript"}
+                          // An incoming call isn't accepted yet: no Outcome in the header.
+                          hideOutcome={activeInteraction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging}
                           onOutcomeOpenChange={(open) => handleOutcomeOpenChange(activeChannelOutcomeKey!, open, "transcript")}
                           outcomeTags={outcomeDraft.tags}
                           onOutcomeTagsChange={handleOutcomeTagsChange}
