@@ -746,8 +746,8 @@ const AI_PLACEMENT_OPTIONS = [
 ];
 
 const VOICE_CONTROLS_PLACEMENT_OPTIONS = [
-  { value: "bottom", label: "Bottom (default)" },
-  { value: "top", label: "Top of left nav" },
+  { value: "bottom", label: "Bottom of the screen (default)" },
+  { value: "withinTile", label: "Within the assignment tile" },
 ];
 
 /** Left-nav slot the active call's controls are portaled into (see `voiceControlsPlacement`). Renders nothing while the
@@ -2846,10 +2846,9 @@ export function AgentWorkspaceAdvancedPage({
   });
   // Which left-nav app (if any) is open in the main area.
   const [leftNavView, setLeftNavView] = useState<DisplayableKey | null>(null);
-  // Settings → "Voice controls location": "bottom" (default, bar under the main container) or "top" (stacked
-  // controls pinned at the top of the left nav while a call is active; falls back to the bottom bar while the left
-  // nav is collapsed/hidden since the slot isn't mounted then).
-  const [voiceControlsPlacement, setVoiceControlsPlacement] = useState<"bottom" | "top">("bottom");
+  // Settings → "Voice controls location": "bottom" (default, bar under the main container) or "withinTile" (the full
+  // controls embedded in the active call's own assignment tile in the left nav; the ringing tile keeps Accept/Decline only).
+  const [voiceControlsPlacement, setVoiceControlsPlacement] = useState<"bottom" | "withinTile">("bottom");
   // Settings → "AI display": "inline" (default: AI cards, interstitials and approvals sit in the transcript) or "panel"
   // (all of that moves to the Contact Details panel; the main area shows just the voice transcript / chat).
   const [aiPlacement, setAiPlacement] = useState<"inline" | "panel">("inline");
@@ -2877,8 +2876,6 @@ export function AgentWorkspaceAdvancedPage({
   const [noInteractionCollapse, setNoInteractionCollapse] = useState(false);
   const [copilotSlotEl, setCopilotSlotEl] = useState<HTMLDivElement | null>(null);
   const stripAi = (msgs: TranscriptMessage[]) => (aiInPanel ? msgs.filter((m) => !isAiActionMessage(m)) : msgs);
-  const [voiceSlotEl, setVoiceSlotEl] = useState<HTMLDivElement | null>(null);
-  const voiceControlsAtTop = voiceControlsPlacement === "top" && voiceSlotEl !== null;
   // Row selected in the App Header Customers panel (its own slide-out, separate from the main-area table's).
   const [headerCustomerRow, setHeaderCustomerRow] = useState<CustomerListRecord | null>(null);
 
@@ -8631,6 +8628,212 @@ export function AgentWorkspaceAdvancedPage({
     </div>
   ) : null;
 
+  // The live voice call controls. Rendered once, then placed either at the bottom of the screen
+  // (`voiceControlsPlacement === "bottom"`) or inside the active call's own assignment tile
+  // (`"withinTile"`, via that tile's `footerAction`). Never both at once.
+  const liveVoiceCallElement =
+    liveVoiceCallInteraction &&
+    liveVoiceCallThread &&
+    !(marcusWebbReviewing && liveVoiceCallInteraction.id === MARCUS_WEBB_ID) ? (
+            <VoiceCallControls
+              // Per explicit follow-up request/reference screenshot, now
+              // that this bar sits directly on the page background instead
+              // of at the bottom of the transcript column: overrides this
+              // component's own default `bg-lyra-bg-surface-base px-4
+              // py-2` (wide) / `px-2 py-2` (compact) — both branches share
+              // one root node (see that node's own doc comment,
+              // agent-next-gen-voice-call-controls.tsx), so this one
+              // `className` reaches whichever is currently showing. No
+              // white card background, no left/right inset (flush with
+              // `Container`'s own edges), 8px top padding only (was 8px on
+              // every side) — `pt-2 pb-0` (not `py-0`) so top and bottom
+              // can differ; `cn`'s own tailwind-merge cleanly drops the
+              // conflicting defaults for all four (background + all three
+              // padding axes) rather than fighting them. `animate-in
+              // slide-in-from-bottom-4 fade-in-0 duration-200` per explicit
+              // follow-up request ("animate up the call controls / action
+              // bar when they are instantiated") — tailwindcss-animate's own
+              // entrance utilities, replaying on their own every time this
+              // mounts fresh (a real call starting, or `marcusWebbReviewing`
+              // switching back to `false`) without needing a `key`.
+              stacked={voiceControlsPlacement === "withinTile"}
+              className={
+                voiceControlsPlacement === "withinTile"
+                  ? "bg-transparent px-0 pt-0 pb-2 animate-in fade-in-0 duration-200"
+                  : "bg-transparent px-0 pt-2 pb-0 animate-in slide-in-from-bottom-4 fade-in-0 duration-200"
+              }
+              // Per explicit request ("hide the video button in v3 for now
+              // - keep it in phase 2"): re-using the same `showAddVideo`
+              // flag Agent Workspace 2.0 Phase 1 already established (see
+              // that prop's own doc comment, agent-next-gen-voice-call-
+              // controls.tsx) rather than a new one, since it's the exact
+              // same "not ready yet, coming back later" gate.
+              showAddVideo={false}
+              // Per explicit request ("when a call is placed on hold, add
+              // an on hold timer below the call timer in the call controls
+              // and in the interaction nav item") — same `Thread.
+              // heldByAgent`/`onHoldChange` wiring Agent Workspace 2.0's
+              // own identical call site already established (see that
+              // field's own doc comment, agent-next-gen-interaction-
+              // dashboard.tsx), plus the new `heldSinceTick` companion
+              // field (same file) this request adds, set/cleared in
+              // lockstep with `heldByAgent` right here so
+              // `onHoldElapsedSeconds` below always has a real start point
+              // to diff `clockTick` against whenever `onHold` is true.
+              onHold={liveVoiceCallThread.heldByAgent}
+              onHoldChange={(next) => {
+                setInteractions((prev) =>
+                  prev.map((interaction) =>
+                    interaction.id === liveVoiceCallInteraction.id
+                      ? {
+                          ...interaction,
+                          threads: interaction.threads.map((c) =>
+                            c.id === liveVoiceCallThread.id
+                              ? { ...c, heldByAgent: next, heldSinceTick: next ? clockTick : undefined }
+                              : c
+                          ),
+                        }
+                      : interaction
+                  )
+                );
+              }}
+              onHoldElapsedSeconds={
+                liveVoiceCallThread.heldSinceTick !== undefined
+                  ? clockTick - liveVoiceCallThread.heldSinceTick
+                  : undefined
+              }
+              onHangUp={() => {
+                const endedInteractionId = liveVoiceCallInteraction.id;
+                const endedThreadKey = liveVoiceCallThread.id ?? liveVoiceCallThread.type ?? "channel";
+                // Lucas's call is placed from his chat: the chat stays the main content (and the outcome is logged against it) until the assignment is dismissed.
+                const lucasChatThread =
+                  endedInteractionId === LUCAS_THOMAS_ID
+                    ? liveVoiceCallInteraction.threads.find((t) => t.type === "chat")
+                    : undefined;
+                const outcomeThreadKey = lucasChatThread ? (lucasChatThread.id ?? lucasChatThread.type) : endedThreadKey;
+                setInteractions((prev) =>
+                  prev.map((i) =>
+                    i.id === endedInteractionId
+                      ? {
+                          ...i,
+                          voiceCallEnded: true,
+                          // Per explicit request ("when a call is ended,
+                          // open the outcome menu ... for the active
+                          // contact"): force the tab bar onto the voice
+                          // channel that just ended, regardless of
+                          // whichever channel tab happened to be selected
+                          // — otherwise `activeChannelOutcomeKey` below
+                          // (built from whatever tab IS selected) wouldn't
+                          // match the outcome popover this opens for the
+                          // voice channel specifically, and it would
+                          // silently fail to show.
+                          currentThreadId: outcomeThreadKey,
+                          // Lucas's call row leaves the nav card on hang-up; only the chat remains.
+                          ...(lucasChatThread ? { threads: i.threads.filter((t) => t.type !== "voice") } : {}),
+                        }
+                      : i
+                  )
+                );
+                setVoiceVideoWindowOpen(false);
+                setVoiceVideoFullScreen(false);
+                // A call that's ended should never leave `marcusWebbReviewing`
+                // stuck `true` for next time — see that state's own doc
+                // comment (above, with the rest of the Marcus Webb state).
+                if (endedInteractionId === MARCUS_WEBB_ID) setMarcusWebbReviewing(false);
+                // Per explicit request: ending a call opens the Log
+                // Outcome popover for that call's session row — navigating
+                // back to it first (same `switchActiveInteraction` every
+                // other navigation path uses) if the agent isn't already
+                // on it, rather than opening a popover on a row that isn't
+                // even visible.
+                if (endedInteractionId !== activeInteractionId) {
+                  switchActiveInteraction(endedInteractionId);
+                }
+                handleOutcomeOpenChange(`${endedInteractionId}:${outcomeThreadKey}`, true, "transcript");
+              }}
+              elapsedSeconds={clockTick - liveVoiceCallThread.startTick}
+              onAddToast={addToast}
+              onToggleTranscript={
+                isViewingLiveVoiceCallInteraction
+                  ? () => {
+                      if (sidePanelOpen && customerPanelActiveTab === "Transcript") {
+                        setSidePanelOpen(false);
+                      } else {
+                        setCustomerPanelActiveTab("Transcript");
+                        setSidePanelOpen(true);
+                      }
+                    }
+                  : undefined
+              }
+              transcriptOpen={isViewingLiveVoiceCallInteraction && sidePanelOpen && customerPanelActiveTab === "Transcript"}
+              // Per explicit request: the Transcript trigger stays visible
+              // even while away from the interaction that owns this call
+              // (unlike Video, still hidden outright via `undefined` above)
+              // — clicking it opens a confirm `Popover` (inside
+              // `VoiceCallControls` itself, anchored to the trigger) asking
+              // whether to navigate back, rather than acting on the wrong
+              // interaction's `sidePanelOpen`/`customerPanelActiveTab`.
+              transcriptNeedsConfirm={!isViewingLiveVoiceCallInteraction}
+              onConfirmViewTranscript={() => {
+                if (!liveVoiceCallInteraction) return;
+                // Set BEFORE switching — see `pendingCustomerPanelTabRef`'s
+                // own doc comment for why a direct `setCustomerPanelActiveTab`
+                // call here gets silently overwritten back to "Details" by
+                // the interaction-switch reset effect a render later.
+                pendingCustomerPanelTabRef.current = "Transcript";
+                switchActiveInteraction(liveVoiceCallInteraction.id);
+                setSidePanelOpen(true);
+              }}
+              onToggleVideo={
+                isViewingLiveVoiceCallInteraction
+                  ? () =>
+                      setVoiceVideoWindowOpen((v) => {
+                        const next = !v;
+                        if (!next) setVoiceVideoFullScreen(false);
+                        return next;
+                      })
+                  : undefined
+              }
+              videoOpen={isViewingLiveVoiceCallInteraction && voiceVideoWindowOpen}
+              // Per explicit follow-up request/reference screenshot ("add
+              // the customer avatar. Add the name / number/email above the
+              // timer"): same fallback order `activeUnknownContactIdentifier`
+              // above already uses for "whatever we can display for this
+              // customer" — a real name first, then the human-readable
+              // address, then the raw dialed/typed value, then this card's
+              // own stable id as the last resort (there's always SOME
+              // string). `customerInitials` is intentionally left unpassed
+              // here — deriving real initials would duplicate lyra-ui's own
+              // unexported `getInitials` (interaction-nav-item.tsx) rather
+              // than reuse it, so for now every live call shows the generic
+              // white `User` fallback glyph the component already falls
+              // back to without it, matching the reference screenshot's own
+              // unmatched-quickdial-number example. Per explicit follow-up
+              // request ("avatars within the contact and call details
+              // should be the initials of the customer OR a customer
+              // avatar if no customer name is known"): now reuses this
+              // file's own `initialsFor` (already imported for the current
+              // agent's own avatar, above) the same way
+              // `buildCustomerContextOverviewInfo` derives
+              // `customerCard.avatarInitials` — gated on
+              // `liveVoiceCallInteractionIsRealCustomer` (just above) so an
+              // unidentified/ad-hoc caller's raw dialed number still falls
+              // back to the generic glyph instead of nonsense initials
+              // derived from digits.
+              customerLabel={
+                liveVoiceCallInteraction.customerName ??
+                liveVoiceCallThread.addressLabel ??
+                liveVoiceCallThread.value ??
+                liveVoiceCallInteraction.id
+              }
+              customerInitials={
+                liveVoiceCallInteractionIsRealCustomer && liveVoiceCallInteraction.customerName
+                  ? initialsFor(liveVoiceCallInteraction.customerName)
+                  : undefined
+              }
+            />
+    ) : null;
+
   return (
     <div className="flex flex-col h-screen bg-lyra-bg-surface-shell overflow-hidden animate-in fade-in-0 duration-500">
       {/* Marcus's Next Best Action card lives in a persistent host node (moved into the transcript by PersistentHostSlot),
@@ -9122,7 +9325,6 @@ export function AgentWorkspaceAdvancedPage({
               // `compact` — see 2.0's own copy for the full reasoning.
               compact
             />
-            <LeftNavVoiceSlot expanded={navOpen} slotRef={setVoiceSlotEl} />
             </>
           }
           // Home + Settings — per explicit request ("move the home button
@@ -9975,6 +10177,8 @@ export function AgentWorkspaceAdvancedPage({
                             Decline
                           </Button>
                         </div>
+                      ) : interaction.id === liveVoiceCallInteraction?.id && voiceControlsPlacement === "withinTile" ? (
+                        liveVoiceCallElement
                       ) : undefined
                     }
                     headerAction={
@@ -10185,7 +10389,7 @@ export function AgentWorkspaceAdvancedPage({
                         label="Voice controls location"
                         options={VOICE_CONTROLS_PLACEMENT_OPTIONS}
                         value={voiceControlsPlacement}
-                        onValueChange={(v) => setVoiceControlsPlacement(v as "bottom" | "top")}
+                        onValueChange={(v) => setVoiceControlsPlacement(v as "bottom" | "withinTile")}
                       />
                     </div>
                     <fieldset className="mt-4 flex flex-col gap-3">
@@ -13558,209 +13762,7 @@ export function AgentWorkspaceAdvancedPage({
               sit for a chat channel — see that composer's own doc comment
               for the "why nothing renders there for voice today" this
               reuses). */}
-          {liveVoiceCallInteraction &&
-          liveVoiceCallThread &&
-          !(marcusWebbReviewing && liveVoiceCallInteraction.id === MARCUS_WEBB_ID) ? (
-            (voiceControlsAtTop ? (node: React.ReactNode) => createPortal(node, voiceSlotEl!) : (node: React.ReactNode) => node)(
-            <VoiceCallControls
-              // Per explicit follow-up request/reference screenshot, now
-              // that this bar sits directly on the page background instead
-              // of at the bottom of the transcript column: overrides this
-              // component's own default `bg-lyra-bg-surface-base px-4
-              // py-2` (wide) / `px-2 py-2` (compact) — both branches share
-              // one root node (see that node's own doc comment,
-              // agent-next-gen-voice-call-controls.tsx), so this one
-              // `className` reaches whichever is currently showing. No
-              // white card background, no left/right inset (flush with
-              // `Container`'s own edges), 8px top padding only (was 8px on
-              // every side) — `pt-2 pb-0` (not `py-0`) so top and bottom
-              // can differ; `cn`'s own tailwind-merge cleanly drops the
-              // conflicting defaults for all four (background + all three
-              // padding axes) rather than fighting them. `animate-in
-              // slide-in-from-bottom-4 fade-in-0 duration-200` per explicit
-              // follow-up request ("animate up the call controls / action
-              // bar when they are instantiated") — tailwindcss-animate's own
-              // entrance utilities, replaying on their own every time this
-              // mounts fresh (a real call starting, or `marcusWebbReviewing`
-              // switching back to `false`) without needing a `key`.
-              stacked={voiceControlsAtTop}
-              className={
-                voiceControlsAtTop
-                  ? "bg-transparent px-0 pt-0 pb-2 animate-in fade-in-0 duration-200"
-                  : "bg-transparent px-0 pt-2 pb-0 animate-in slide-in-from-bottom-4 fade-in-0 duration-200"
-              }
-              // Per explicit request ("hide the video button in v3 for now
-              // - keep it in phase 2"): re-using the same `showAddVideo`
-              // flag Agent Workspace 2.0 Phase 1 already established (see
-              // that prop's own doc comment, agent-next-gen-voice-call-
-              // controls.tsx) rather than a new one, since it's the exact
-              // same "not ready yet, coming back later" gate.
-              showAddVideo={false}
-              // Per explicit request ("when a call is placed on hold, add
-              // an on hold timer below the call timer in the call controls
-              // and in the interaction nav item") — same `Thread.
-              // heldByAgent`/`onHoldChange` wiring Agent Workspace 2.0's
-              // own identical call site already established (see that
-              // field's own doc comment, agent-next-gen-interaction-
-              // dashboard.tsx), plus the new `heldSinceTick` companion
-              // field (same file) this request adds, set/cleared in
-              // lockstep with `heldByAgent` right here so
-              // `onHoldElapsedSeconds` below always has a real start point
-              // to diff `clockTick` against whenever `onHold` is true.
-              onHold={liveVoiceCallThread.heldByAgent}
-              onHoldChange={(next) => {
-                setInteractions((prev) =>
-                  prev.map((interaction) =>
-                    interaction.id === liveVoiceCallInteraction.id
-                      ? {
-                          ...interaction,
-                          threads: interaction.threads.map((c) =>
-                            c.id === liveVoiceCallThread.id
-                              ? { ...c, heldByAgent: next, heldSinceTick: next ? clockTick : undefined }
-                              : c
-                          ),
-                        }
-                      : interaction
-                  )
-                );
-              }}
-              onHoldElapsedSeconds={
-                liveVoiceCallThread.heldSinceTick !== undefined
-                  ? clockTick - liveVoiceCallThread.heldSinceTick
-                  : undefined
-              }
-              onHangUp={() => {
-                const endedInteractionId = liveVoiceCallInteraction.id;
-                const endedThreadKey = liveVoiceCallThread.id ?? liveVoiceCallThread.type ?? "channel";
-                // Lucas's call is placed from his chat: the chat stays the main content (and the outcome is logged against it) until the assignment is dismissed.
-                const lucasChatThread =
-                  endedInteractionId === LUCAS_THOMAS_ID
-                    ? liveVoiceCallInteraction.threads.find((t) => t.type === "chat")
-                    : undefined;
-                const outcomeThreadKey = lucasChatThread ? (lucasChatThread.id ?? lucasChatThread.type) : endedThreadKey;
-                setInteractions((prev) =>
-                  prev.map((i) =>
-                    i.id === endedInteractionId
-                      ? {
-                          ...i,
-                          voiceCallEnded: true,
-                          // Per explicit request ("when a call is ended,
-                          // open the outcome menu ... for the active
-                          // contact"): force the tab bar onto the voice
-                          // channel that just ended, regardless of
-                          // whichever channel tab happened to be selected
-                          // — otherwise `activeChannelOutcomeKey` below
-                          // (built from whatever tab IS selected) wouldn't
-                          // match the outcome popover this opens for the
-                          // voice channel specifically, and it would
-                          // silently fail to show.
-                          currentThreadId: outcomeThreadKey,
-                          // Lucas's call row leaves the nav card on hang-up; only the chat remains.
-                          ...(lucasChatThread ? { threads: i.threads.filter((t) => t.type !== "voice") } : {}),
-                        }
-                      : i
-                  )
-                );
-                setVoiceVideoWindowOpen(false);
-                setVoiceVideoFullScreen(false);
-                // A call that's ended should never leave `marcusWebbReviewing`
-                // stuck `true` for next time — see that state's own doc
-                // comment (above, with the rest of the Marcus Webb state).
-                if (endedInteractionId === MARCUS_WEBB_ID) setMarcusWebbReviewing(false);
-                // Per explicit request: ending a call opens the Log
-                // Outcome popover for that call's session row — navigating
-                // back to it first (same `switchActiveInteraction` every
-                // other navigation path uses) if the agent isn't already
-                // on it, rather than opening a popover on a row that isn't
-                // even visible.
-                if (endedInteractionId !== activeInteractionId) {
-                  switchActiveInteraction(endedInteractionId);
-                }
-                handleOutcomeOpenChange(`${endedInteractionId}:${outcomeThreadKey}`, true, "transcript");
-              }}
-              elapsedSeconds={clockTick - liveVoiceCallThread.startTick}
-              onAddToast={addToast}
-              onToggleTranscript={
-                isViewingLiveVoiceCallInteraction
-                  ? () => {
-                      if (sidePanelOpen && customerPanelActiveTab === "Transcript") {
-                        setSidePanelOpen(false);
-                      } else {
-                        setCustomerPanelActiveTab("Transcript");
-                        setSidePanelOpen(true);
-                      }
-                    }
-                  : undefined
-              }
-              transcriptOpen={isViewingLiveVoiceCallInteraction && sidePanelOpen && customerPanelActiveTab === "Transcript"}
-              // Per explicit request: the Transcript trigger stays visible
-              // even while away from the interaction that owns this call
-              // (unlike Video, still hidden outright via `undefined` above)
-              // — clicking it opens a confirm `Popover` (inside
-              // `VoiceCallControls` itself, anchored to the trigger) asking
-              // whether to navigate back, rather than acting on the wrong
-              // interaction's `sidePanelOpen`/`customerPanelActiveTab`.
-              transcriptNeedsConfirm={!isViewingLiveVoiceCallInteraction}
-              onConfirmViewTranscript={() => {
-                if (!liveVoiceCallInteraction) return;
-                // Set BEFORE switching — see `pendingCustomerPanelTabRef`'s
-                // own doc comment for why a direct `setCustomerPanelActiveTab`
-                // call here gets silently overwritten back to "Details" by
-                // the interaction-switch reset effect a render later.
-                pendingCustomerPanelTabRef.current = "Transcript";
-                switchActiveInteraction(liveVoiceCallInteraction.id);
-                setSidePanelOpen(true);
-              }}
-              onToggleVideo={
-                isViewingLiveVoiceCallInteraction
-                  ? () =>
-                      setVoiceVideoWindowOpen((v) => {
-                        const next = !v;
-                        if (!next) setVoiceVideoFullScreen(false);
-                        return next;
-                      })
-                  : undefined
-              }
-              videoOpen={isViewingLiveVoiceCallInteraction && voiceVideoWindowOpen}
-              // Per explicit follow-up request/reference screenshot ("add
-              // the customer avatar. Add the name / number/email above the
-              // timer"): same fallback order `activeUnknownContactIdentifier`
-              // above already uses for "whatever we can display for this
-              // customer" — a real name first, then the human-readable
-              // address, then the raw dialed/typed value, then this card's
-              // own stable id as the last resort (there's always SOME
-              // string). `customerInitials` is intentionally left unpassed
-              // here — deriving real initials would duplicate lyra-ui's own
-              // unexported `getInitials` (interaction-nav-item.tsx) rather
-              // than reuse it, so for now every live call shows the generic
-              // white `User` fallback glyph the component already falls
-              // back to without it, matching the reference screenshot's own
-              // unmatched-quickdial-number example. Per explicit follow-up
-              // request ("avatars within the contact and call details
-              // should be the initials of the customer OR a customer
-              // avatar if no customer name is known"): now reuses this
-              // file's own `initialsFor` (already imported for the current
-              // agent's own avatar, above) the same way
-              // `buildCustomerContextOverviewInfo` derives
-              // `customerCard.avatarInitials` — gated on
-              // `liveVoiceCallInteractionIsRealCustomer` (just above) so an
-              // unidentified/ad-hoc caller's raw dialed number still falls
-              // back to the generic glyph instead of nonsense initials
-              // derived from digits.
-              customerLabel={
-                liveVoiceCallInteraction.customerName ??
-                liveVoiceCallThread.addressLabel ??
-                liveVoiceCallThread.value ??
-                liveVoiceCallInteraction.id
-              }
-              customerInitials={
-                liveVoiceCallInteractionIsRealCustomer && liveVoiceCallInteraction.customerName
-                  ? initialsFor(liveVoiceCallInteraction.customerName)
-                  : undefined
-              }
-            />
-            )
-          ) : null}
+          {voiceControlsPlacement === "bottom" && liveVoiceCallElement}
 
           {/* Shared single-container panel — float (CSS transitions, not
               keyframe animations — avoids compositor fill-mode flash).

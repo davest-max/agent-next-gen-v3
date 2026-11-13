@@ -3022,6 +3022,9 @@ export function AgentWorkspace2WithDeskPage({
      `onSettingsClick` handler, since there's only that one call site
      (unlike `setActiveInteractionId`, which has several). */
   const [showSettings, setShowSettings] = useState(false);
+  // Settings → "Voice controls location": "bottom" (default) or "withinTile" (the full controls inside the active
+  // call's own assignment tile). Same options as Phase 1.
+  const [voiceControlsPlacement, setVoiceControlsPlacement] = useState<"bottom" | "withinTile">("bottom");
 
   // Per explicit follow-up request ("detach the contacts table from the
   // search panel and have it exist on its own") — a fourth top-level view
@@ -7027,6 +7030,100 @@ export function AgentWorkspace2WithDeskPage({
     </div>
   ) : null;
 
+  // The live voice call controls. Placed at the bottom of the screen (`voiceControlsPlacement === "bottom"`)
+  // or inside the active call's own assignment tile (`"withinTile"`, via that tile's `footerAction`).
+  const liveVoiceCallElement = activeInteraction && activeInteractionVoiceThread ? (
+                        <VoiceCallControls
+                          stretch={voiceControlsPlacement !== "withinTile"}
+                          stacked={voiceControlsPlacement === "withinTile"}
+                          className="px-0 py-0 bg-transparent"
+                          // Per explicit request ("hide the video button in
+                          // v3 for now - keep it in phase 2"): same
+                          // `showAddVideo` gate Agent Workspace 2.0 Phase 1
+                          // already established (see that prop's own doc
+                          // comment, agent-next-gen-voice-call-controls.tsx).
+                          showAddVideo={false}
+                          // Per explicit request ("putting an active call on
+                          // hold from the call controls should turn the on
+                          // hold button warning color and add an on hold
+                          // chip to the interactionNavItem") — same wiring
+                          // as Phase 1's identical call site,
+                          // AgentNextGenPage.tsx (see `Thread.heldByAgent`'s
+                          // own doc comment for the full reasoning).
+                          onHold={activeInteractionVoiceThread.heldByAgent}
+                          onHoldChange={(next) => {
+                            setInteractions((prev) =>
+                              prev.map((interaction) =>
+                                interaction.id === activeInteraction.id
+                                  ? {
+                                      ...interaction,
+                                      threads: interaction.threads.map((c) =>
+                                        c.id === activeInteractionVoiceThread.id
+                                          ? { ...c, heldByAgent: next }
+                                          : c
+                                      ),
+                                    }
+                                  : interaction
+                              )
+                            );
+                          }}
+                          onHangUp={() => {
+                            // Per explicit request ("when a call is ended
+                            // do not set the status to closed - keep it at
+                            // whatever status it currently is - there may
+                            // be after call work to do"): this used to
+                            // call `handleInteractionStatusChange(...,
+                            // "Closed")` — a real disposition change, same
+                            // as the agent picking "Closed" from the status
+                            // popover themselves. That's no longer right:
+                            // ending the call shouldn't ALSO silently
+                            // finalize the channel's disposition before
+                            // after-call work has happened. This now sets
+                            // the dedicated `voiceCallEnded` flag instead
+                            // (see that field's own doc comment,
+                            // agent-next-gen-interaction-dashboard.tsx) —
+                            // it still hides this call-controls bar/clears
+                            // the auto-"Working" status exactly like before
+                            // (see `findLiveVoiceThread`/`isOnVoiceCall`
+                            // above), just without touching
+                            // `threadStatuses` at all, so whatever status
+                            // this channel already had (typically "Open")
+                            // is exactly what's still there for the agent
+                            // to actually disposition afterward.
+                            if (activeInteractionVoiceThread) {
+                              setInteractions((prev) =>
+                                prev.map((interaction) =>
+                                  interaction.id === activeInteraction.id
+                                    ? { ...interaction, voiceCallEnded: true }
+                                    : interaction
+                                )
+                              );
+                            }
+                            setVoiceVideoWindowOpen(false);
+                            setVoiceVideoFullScreen(false);
+                          }}
+                          elapsedSeconds={clockTick - activeInteractionVoiceThread.startTick}
+                          onAddToast={addToast}
+                          onToggleTranscript={() => {
+                            if (detailsPanelOpen && voiceDetailsPanelTab === "Transcript") {
+                              setDetailsPanelOpen(false);
+                            } else {
+                              setVoiceDetailsPanelTab("Transcript");
+                              setDetailsPanelOpen(true);
+                            }
+                          }}
+                          transcriptOpen={detailsPanelOpen && voiceDetailsPanelTab === "Transcript"}
+                          onToggleVideo={() =>
+                            setVoiceVideoWindowOpen((v) => {
+                              const next = !v;
+                              if (!next) setVoiceVideoFullScreen(false);
+                              return next;
+                            })
+                          }
+                          videoOpen={voiceVideoWindowOpen}
+                        />
+  ) : null;
+
   return (
     <div className="flex flex-col h-screen bg-lyra-bg-surface-shell overflow-hidden animate-in fade-in-0 duration-500">
 
@@ -7820,6 +7917,11 @@ export function AgentWorkspace2WithDeskPage({
                 return (
                   <InteractionNavCard
                     key={interaction.id}
+                    footerAction={
+                      interaction.id === activeInteractionId && voiceControlsPlacement === "withinTile"
+                        ? liveVoiceCallElement
+                        : undefined
+                    }
                     currentChannelType={currentChannelType}
                     showChannelBadge={channels.length <= 1}
                     // Same `cardAwaitingWaitSeconds`/`getAwaitingSeverity`
@@ -8108,7 +8210,19 @@ export function AgentWorkspace2WithDeskPage({
                 // this extra nesting level is layout-inert.
                 <div key="settings" className="flex flex-1 flex-col min-w-0 overflow-hidden animate-in fade-in-0 duration-200">
                   {showPageHeader && <PageHeader title="Settings" />}
-                  <div className="flex-1 overflow-y-auto" />
+                  <div className="flex-1 overflow-y-auto p-6">
+                    <div className="mt-0 max-w-xs">
+                      <Select
+                        label="Voice controls location"
+                        options={[
+                          { value: "bottom", label: "Bottom of the screen (default)" },
+                          { value: "withinTile", label: "Within the assignment tile" },
+                        ]}
+                        value={voiceControlsPlacement}
+                        onValueChange={(v) => setVoiceControlsPlacement(v as "bottom" | "withinTile")}
+                      />
+                    </div>
+                  </div>
                 </div>
               ) : showAllContacts && !activeInteraction ? (
                 // ── All Contacts — per explicit follow-up request ("detach
@@ -9403,94 +9517,7 @@ export function AgentWorkspace2WithDeskPage({
                             `ConnectingButtonContent`/`CONNECTING_DURATION_MS`),
                             so this interaction/bar doesn't even open/mount
                             until AFTER the call has already connected. */}
-                        <VoiceCallControls
-                          stretch
-                          className="px-0 py-0 bg-transparent"
-                          // Per explicit request ("hide the video button in
-                          // v3 for now - keep it in phase 2"): same
-                          // `showAddVideo` gate Agent Workspace 2.0 Phase 1
-                          // already established (see that prop's own doc
-                          // comment, agent-next-gen-voice-call-controls.tsx).
-                          showAddVideo={false}
-                          // Per explicit request ("putting an active call on
-                          // hold from the call controls should turn the on
-                          // hold button warning color and add an on hold
-                          // chip to the interactionNavItem") — same wiring
-                          // as Phase 1's identical call site,
-                          // AgentNextGenPage.tsx (see `Thread.heldByAgent`'s
-                          // own doc comment for the full reasoning).
-                          onHold={activeInteractionVoiceThread.heldByAgent}
-                          onHoldChange={(next) => {
-                            setInteractions((prev) =>
-                              prev.map((interaction) =>
-                                interaction.id === activeInteraction.id
-                                  ? {
-                                      ...interaction,
-                                      threads: interaction.threads.map((c) =>
-                                        c.id === activeInteractionVoiceThread.id
-                                          ? { ...c, heldByAgent: next }
-                                          : c
-                                      ),
-                                    }
-                                  : interaction
-                              )
-                            );
-                          }}
-                          onHangUp={() => {
-                            // Per explicit request ("when a call is ended
-                            // do not set the status to closed - keep it at
-                            // whatever status it currently is - there may
-                            // be after call work to do"): this used to
-                            // call `handleInteractionStatusChange(...,
-                            // "Closed")` — a real disposition change, same
-                            // as the agent picking "Closed" from the status
-                            // popover themselves. That's no longer right:
-                            // ending the call shouldn't ALSO silently
-                            // finalize the channel's disposition before
-                            // after-call work has happened. This now sets
-                            // the dedicated `voiceCallEnded` flag instead
-                            // (see that field's own doc comment,
-                            // agent-next-gen-interaction-dashboard.tsx) —
-                            // it still hides this call-controls bar/clears
-                            // the auto-"Working" status exactly like before
-                            // (see `findLiveVoiceThread`/`isOnVoiceCall`
-                            // above), just without touching
-                            // `threadStatuses` at all, so whatever status
-                            // this channel already had (typically "Open")
-                            // is exactly what's still there for the agent
-                            // to actually disposition afterward.
-                            if (activeInteractionVoiceThread) {
-                              setInteractions((prev) =>
-                                prev.map((interaction) =>
-                                  interaction.id === activeInteraction.id
-                                    ? { ...interaction, voiceCallEnded: true }
-                                    : interaction
-                                )
-                              );
-                            }
-                            setVoiceVideoWindowOpen(false);
-                            setVoiceVideoFullScreen(false);
-                          }}
-                          elapsedSeconds={clockTick - activeInteractionVoiceThread.startTick}
-                          onAddToast={addToast}
-                          onToggleTranscript={() => {
-                            if (detailsPanelOpen && voiceDetailsPanelTab === "Transcript") {
-                              setDetailsPanelOpen(false);
-                            } else {
-                              setVoiceDetailsPanelTab("Transcript");
-                              setDetailsPanelOpen(true);
-                            }
-                          }}
-                          transcriptOpen={detailsPanelOpen && voiceDetailsPanelTab === "Transcript"}
-                          onToggleVideo={() =>
-                            setVoiceVideoWindowOpen((v) => {
-                              const next = !v;
-                              if (!next) setVoiceVideoFullScreen(false);
-                              return next;
-                            })
-                          }
-                          videoOpen={voiceVideoWindowOpen}
-                        />
+                        {voiceControlsPlacement === "bottom" && liveVoiceCallElement}
                       </div>
                     )}
                     </>
