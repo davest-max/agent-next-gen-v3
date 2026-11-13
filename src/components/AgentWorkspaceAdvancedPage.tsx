@@ -11804,6 +11804,8 @@ export function AgentWorkspaceAdvancedPage({
                           outcomeOpen={outcomeDraftKey === activeChannelOutcomeKey && outcomeDraftSource === "transcript"}
                           // An incoming call isn't accepted yet: no Outcome in the header.
                           hideOutcome={activeInteraction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging}
+                          // Voice: Consult/Transfer lives in the voice call controls, not the session row.
+                          showSessionTransfer={activeChannelType !== "voice"}
                           onOutcomeOpenChange={(open) => handleOutcomeOpenChange(activeChannelOutcomeKey!, open, "transcript")}
                           outcomeTags={outcomeDraft.tags}
                           onOutcomeTagsChange={handleOutcomeTagsChange}

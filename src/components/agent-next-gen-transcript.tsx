@@ -1699,6 +1699,7 @@ export function TranscriptSessionSeparator({
   isCurrentSession,
   showActionCluster = true,
   showConsultTransferAndAddParticipant = true,
+  showTransfer = true,
   showKebabMenu = true,
   outcomeAfterStatus = false,
   // Per explicit follow-up request (Advanced only — "hide the add
@@ -1953,6 +1954,9 @@ showViewDetails = true,
    *  hidden outright). Default `false` (every other call site keeps
    *  Transfer as its own standalone icon). */
   transferInKebabMenu?: boolean;
+  /** Hides the Transfer action (standalone icon and its kebab item) on this session row.
+   *  Voice calls set this false: Consult/Transfer lives in the voice call controls instead. */
+  showTransfer?: boolean;
   /** Reorders this session row's status tag, kebab, and Outcome button to
    *  render in that exact sequence (status tag first, then kebab, then
    *  Outcome) — via flex `order-*` utilities on each element, same
@@ -2433,7 +2437,7 @@ showViewDetails?: boolean;
                 <UserPlus className="h-4 w-4" strokeWidth={1.5} />
               </Button>
             )}
-            {showConsultTransferAndAddParticipant && !transferInKebabMenu && !isClosed && !isNewThread && (
+            {showConsultTransferAndAddParticipant && showTransfer && !transferInKebabMenu && !isClosed && !isNewThread && (
               <Button variant="icon" size="icon-sm" title="Consult / Transfer" className="text-lyra-fg-secondary">
                 <TransferIcon />
               </Button>
@@ -2532,7 +2536,7 @@ showViewDetails?: boolean;
                       // same prop) into this menu instead, leading its item
                       // list. Same unwired `onClick: () => {}` as every other
                       // row here.
-                      ...(transferInKebabMenu
+                      ...(transferInKebabMenu && showTransfer
                         ? [
                             {
                               id: "consult-transfer",
@@ -2873,6 +2877,7 @@ export function InteractionTranscript({
   dimmed,
   showSessionActionCluster = true,
   showSessionConsultTransferAndAddParticipant = true,
+  showSessionTransfer = true,
   showSessionKebabMenu = true,
   sessionOutcomeAfterStatus = false,
   showSessionAddParticipant = true,
@@ -3221,6 +3226,8 @@ export function InteractionTranscript({
    *  `showConsultTransferAndAddParticipant` — see that prop's own doc
    *  comment. Default `true` (every other call site keeps both buttons). */
   showSessionConsultTransferAndAddParticipant?: boolean;
+  /** Hides the Transfer action on every session row (voice calls keep Consult/Transfer in the call controls). Default `true`. */
+  showSessionTransfer?: boolean;
   /** Passed straight through to every `TranscriptSessionSeparator` below as
    *  `showKebabMenu` — see that prop's own doc comment. Default `true`
    *  (every other call site keeps the kebab). */
@@ -4345,6 +4352,7 @@ export function InteractionTranscript({
                   isCurrentSession={session.id === lastSessionId}
                   showActionCluster={showSessionActionCluster}
                   showConsultTransferAndAddParticipant={showSessionConsultTransferAndAddParticipant}
+                  showTransfer={showSessionTransfer}
                   showKebabMenu={showSessionKebabMenu}
                   outcomeAfterStatus={sessionOutcomeAfterStatus}
                   showAddParticipant={showSessionAddParticipant}

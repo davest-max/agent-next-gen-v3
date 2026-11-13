@@ -136,7 +136,10 @@ import {
   Volume2,
   VolumeX,
   FileText,
+  Headset,
+  ArrowUpRight,
 } from "lucide-react";
+import { ConferencePicker } from "@/components/agent-next-gen-conference-picker";
 import { formatElapsedTime } from "@/components/agent-next-gen-shared-utils";
 
 /** One column: icon on top, visible label underneath — the main control
@@ -305,6 +308,28 @@ const CompactCallControlButton = React.forwardRef<
   );
 });
 CompactCallControlButton.displayName = "CompactCallControlButton";
+
+/** Transcript and Volume buttons are hidden from the call bar (not deleted). Flip to
+ *  `true` to bring them back. */
+const SHOW_TRANSCRIPT_VOLUME_CONTROLS = false;
+
+/** Consult / Transfer glyph: a headset with a small up-right arrow in the corner. */
+function ConsultTransferGlyph() {
+  return (
+    <span className="relative inline-flex h-5 w-5 items-center justify-center" aria-hidden="true">
+      <Headset className="h-5 w-5" strokeWidth={1.5} />
+      <ArrowUpRight className="absolute -right-1 -top-1 h-2.5 w-2.5" strokeWidth={2.5} />
+    </span>
+  );
+}
+
+/** Skill options for the Consult / Transfer picker's "Select Outbound Skill" step. */
+const CONSULT_SKILL_OPTIONS = [
+  { value: "general", label: "General Support" },
+  { value: "billing", label: "Billing" },
+  { value: "technical", label: "Technical Support" },
+  { value: "sales", label: "Sales" },
+];
 
 /** Standard phone keypad letters (ITU E.161 layout). `1`, `*`, `#` have none. */
 const DIAL_KEYS: { digit: string; letters: string }[] = [
@@ -726,6 +751,7 @@ export function VoiceCallControls({
   const [localVideoAdded, setLocalVideoAdded] = useState(false);
   const videoAdded = onToggleVideo ? !!videoOpen : localVideoAdded;
   const [keypadOpen, setKeypadOpen] = useState(false);
+  const [consultOpen, setConsultOpen] = useState(false);
   // "Navigate back to view transcript?" confirm — see `transcriptNeedsConfirm`'s
   // own doc comment. Purely local to whichever trigger (wide/compact/
   // overflow) is currently rendered — nothing outside this component needs
@@ -1454,6 +1480,47 @@ export function VoiceCallControls({
               />
             )}
           </Popover>
+          {/* Consult / Transfer — one control (headset with a small arrow).
+              Opens the Consult / Chat / Transfer picker (ported from stoker). */}
+          <Popover
+            open={consultOpen && !isEnding}
+            onOpenChange={(next: boolean) => {
+              if (!isEnding) setConsultOpen(next);
+            }}
+            placement="top"
+            bodyPadding={false}
+            content={
+              <ConferencePicker
+                skillOptions={CONSULT_SKILL_OPTIONS}
+                onSelect={(person) => {
+                  setConsultOpen(false);
+                  onAddToast?.({ variant: "info", title: `Consulting ${person.name} (prototype)` });
+                }}
+                onTransfer={(person) => {
+                  setConsultOpen(false);
+                  onAddToast?.({ variant: "info", title: `Transferring to ${person.name} (prototype)` });
+                }}
+              />
+            }
+          >
+            {controlsCompact ? (
+              <CompactCallControlButton
+                icon={<ConsultTransferGlyph />}
+                active={consultOpen}
+                aria-label="Consult / Transfer"
+                title="Consult / Transfer"
+                disabled={isEnding}
+              />
+            ) : (
+              <WideCallControlButton
+                icon={<ConsultTransferGlyph />}
+                label="Consult"
+                active={consultOpen}
+                aria-label="Consult / Transfer"
+                disabled={isEnding}
+              />
+            )}
+          </Popover>
           {/* Transcript — per an earlier explicit follow-up request ("take
               the transcript button out of the volume dropdown and put it to
               the left of the volume button"): its own plain
@@ -1469,7 +1536,7 @@ export function VoiceCallControls({
               entirely — see that prop's own doc comment for the one other
               case (the caller's panel just doesn't apply right now) that
               keeps it visible instead. */}
-          {(onToggleTranscript || transcriptNeedsConfirm) && (controlsCompact ? (
+          {SHOW_TRANSCRIPT_VOLUME_CONTROLS && (onToggleTranscript || transcriptNeedsConfirm) && (controlsCompact ? (
             transcriptNeedsConfirm ? (
               // Same `Popover`-as-trigger-wrapper shape `CompactVolumeButton`
               // above already uses — Radix's own trigger click toggles
@@ -1539,7 +1606,9 @@ export function VoiceCallControls({
           ))}
             </>
           )}
-          <CompactVolumeButton volume={volume} onVolumeChange={setVolume} disabled={isEnding} compact={controlsCompact} />
+          {SHOW_TRANSCRIPT_VOLUME_CONTROLS && (
+            <CompactVolumeButton volume={volume} onVolumeChange={setVolume} disabled={isEnding} compact={controlsCompact} />
+          )}
           {/* Right separator — see the leading one's own doc comment
               (this slot's opening `<div>`, above) for why this lives here,
               right after `CompactVolumeButton`, rather than at this slot's
