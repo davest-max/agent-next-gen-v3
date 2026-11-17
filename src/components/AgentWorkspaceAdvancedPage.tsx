@@ -8636,6 +8636,8 @@ export function AgentWorkspaceAdvancedPage({
     liveVoiceCallThread &&
     !(marcusWebbReviewing && liveVoiceCallInteraction.id === MARCUS_WEBB_ID) ? (
             <VoiceCallControls
+              showTranscriptControl
+              showConsultTransfer={false}
               // Per explicit follow-up request/reference screenshot, now
               // that this bar sits directly on the page background instead
               // of at the bottom of the transcript column: overrides this
@@ -11106,6 +11108,9 @@ export function AgentWorkspaceAdvancedPage({
                                         </div>
                                       ) : (
                                         <InteractionTranscript
+                                          // Phase 1 hides every add-person / consult / transfer control on the session row.
+                                          showSessionConsultTransferAndAddParticipant={false}
+                                          showSessionTransfer={false}
  hideAiActions={hideAiActions}
                                           hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                                           channelType={c.type}
@@ -11400,6 +11405,9 @@ export function AgentWorkspaceAdvancedPage({
                                       customerInfoOverlayContent.body
                                     ) : customerPanelActiveTab === "Transcript" && panelVoiceThread ? (
                                       <InteractionTranscript
+                                        // Phase 1 hides every add-person / consult / transfer control on the session row.
+                                        showSessionConsultTransferAndAddParticipant={false}
+                                        showSessionTransfer={false}
  hideAiActions={hideAiActions}
                                         hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                                         channelType="voice"
@@ -11669,6 +11677,9 @@ export function AgentWorkspaceAdvancedPage({
                         )}
                         </div>
                         <InteractionTranscript
+                          // Phase 1 hides every add-person / consult / transfer control on the session row.
+                          showSessionConsultTransferAndAddParticipant={false}
+                          showSessionTransfer={false}
  hideAiActions={hideAiActions}
                           hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                           channelType={activeChannelType}
@@ -12008,8 +12019,6 @@ export function AgentWorkspaceAdvancedPage({
                           outcomeOpen={outcomeDraftKey === activeChannelOutcomeKey && outcomeDraftSource === "transcript"}
                           // An incoming call isn't accepted yet: no Outcome in the header.
                           hideOutcome={activeInteraction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging}
-                          // Voice: Consult/Transfer lives in the voice call controls, not the session row.
-                          showSessionTransfer={activeChannelType !== "voice"}
                           onOutcomeOpenChange={(open) => handleOutcomeOpenChange(activeChannelOutcomeKey!, open, "transcript")}
                           outcomeTags={outcomeDraft.tags}
                           onOutcomeTagsChange={handleOutcomeTagsChange}
@@ -13357,6 +13366,9 @@ export function AgentWorkspaceAdvancedPage({
                         </div>
                       ) : (
                         <InteractionTranscript
+                          // Phase 1 hides every add-person / consult / transfer control on the session row.
+                          showSessionConsultTransferAndAddParticipant={false}
+                          showSessionTransfer={false}
  hideAiActions={hideAiActions}
                           hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                           channelType={channelPreviewThread.type}
@@ -13414,6 +13426,9 @@ export function AgentWorkspaceAdvancedPage({
                       // for the full "why a second instance, not the main
                       // column's own".
                       <InteractionTranscript
+                        // Phase 1 hides every add-person / consult / transfer control on the session row.
+                        showSessionConsultTransferAndAddParticipant={false}
+                        showSessionTransfer={false}
  hideAiActions={hideAiActions}
                         hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                         channelType="voice"

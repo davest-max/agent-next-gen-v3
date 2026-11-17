@@ -311,7 +311,7 @@ CompactCallControlButton.displayName = "CompactCallControlButton";
 
 /** Transcript and Volume buttons are hidden from the call bar (not deleted). Flip to
  *  `true` to bring them back. */
-const SHOW_TRANSCRIPT_VOLUME_CONTROLS = false;
+const SHOW_VOLUME_CONTROL = false;
 
 /** Consult / Transfer glyph: a headset with a small up-right arrow in the corner. */
 function ConsultTransferGlyph() {
@@ -602,6 +602,12 @@ export interface VoiceCallControlsProps {
    * hasn't wired a panel through yet.
    */
   onToggleTranscript?: () => void;
+  /** Shows the Transcript button in the call bar. Default `false` (Phase 2 keeps it hidden). */
+  showTranscriptControl?: boolean;
+  /** Shows the Consult control (headset with arrow) and its picker. Default `true`. */
+  showConsultTransfer?: boolean;
+  /** A conference call: the within-tile End Call becomes a filled red button. Default `false` (plain red icon). */
+  isConference?: boolean;
   /** Whether the caller's transcript panel is currently open — tints
    *  whichever transcript trigger is currently showing (wide or compact)
    *  the same active blue every other toggled-on control in this bar
@@ -722,6 +728,9 @@ export function VoiceCallControls({
   elapsedSeconds,
   onAddToast,
   onToggleTranscript,
+  showTranscriptControl = false,
+  isConference = false,
+  showConsultTransfer = true,
   transcriptOpen,
   transcriptNeedsConfirm,
   onConfirmViewTranscript,
@@ -1081,7 +1090,7 @@ export function VoiceCallControls({
           // was h-8) so they don't sit flush against this card's own
           // border.
           stacked
-            ? "flex w-full flex-col items-stretch gap-3 rounded-lg !bg-lyra-bg-surface-base px-3 py-3"
+            ? "grid w-full grid-cols-4 items-center justify-items-center gap-2 border-0 border-t border-lyra-border-subtle !bg-transparent rounded-none px-0 pt-2 pb-0"
             : "w-full grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg px-3 py-2"
         )}
       >
@@ -1117,7 +1126,7 @@ export function VoiceCallControls({
             slot's existing name `truncate` can still do its job if its
             equal share ever runs short, rather than forcing the whole bar
             wider. */}
-        <div className="flex min-w-0 items-center gap-2">
+        <div className={cn("flex min-w-0 items-center gap-2", stacked && "col-span-4 justify-center")}>
           {/* Avatar chip + identity line — added per explicit request/
               reference screenshot ("add the customer avatar. Add the name /
               number/email above the timer"). Only renders while the caller
@@ -1215,7 +1224,7 @@ export function VoiceCallControls({
           )}
           </div>
         </div>
-        <div className={cn("flex min-w-0 items-stretch gap-1", stacked ? "justify-between rounded-lyra-sm bg-lyra-bg-surface-container-subtle px-1" : "justify-center")}>
+        <div className={cn("flex min-w-0 items-stretch gap-1", stacked ? "contents" : "justify-center")}>
           {/* Decorative cluster — Hold/Mask/Record/Keypad/Transcript/Volume,
               unchanged in behavior/styling from before, just relocated out
               of the old leading `justify-start` slot into this slot
@@ -1481,7 +1490,9 @@ export function VoiceCallControls({
             )}
           </Popover>
           {/* Consult / Transfer — one control (headset with a small arrow).
-              Opens the Consult / Chat / Transfer picker (ported from stoker). */}
+              Opens the Consult / Chat / Transfer picker (ported from stoker).
+              Hidden via `showConsultTransfer` (Phase 1 passes false). */}
+          {showConsultTransfer && (
           <Popover
             open={consultOpen && !isEnding}
             onOpenChange={(next: boolean) => {
@@ -1521,6 +1532,7 @@ export function VoiceCallControls({
               />
             )}
           </Popover>
+          )}
           {/* Transcript — per an earlier explicit follow-up request ("take
               the transcript button out of the volume dropdown and put it to
               the left of the volume button"): its own plain
@@ -1536,7 +1548,7 @@ export function VoiceCallControls({
               entirely — see that prop's own doc comment for the one other
               case (the caller's panel just doesn't apply right now) that
               keeps it visible instead. */}
-          {SHOW_TRANSCRIPT_VOLUME_CONTROLS && (onToggleTranscript || transcriptNeedsConfirm) && (controlsCompact ? (
+          {showTranscriptControl && (onToggleTranscript || transcriptNeedsConfirm) && (controlsCompact ? (
             transcriptNeedsConfirm ? (
               // Same `Popover`-as-trigger-wrapper shape `CompactVolumeButton`
               // above already uses — Radix's own trigger click toggles
@@ -1606,7 +1618,7 @@ export function VoiceCallControls({
           ))}
             </>
           )}
-          {SHOW_TRANSCRIPT_VOLUME_CONTROLS && (
+          {SHOW_VOLUME_CONTROL && (
             <CompactVolumeButton volume={volume} onVolumeChange={setVolume} disabled={isEnding} compact={controlsCompact} />
           )}
           {/* Right separator — see the leading one's own doc comment
@@ -1615,32 +1627,20 @@ export function VoiceCallControls({
               trailing boundary. */}
           <span aria-hidden="true" className={cn("h-4 w-px shrink-0 self-center bg-lyra-border-subtle", stacked && "hidden")} />
         </div>
-        <div className={cn("flex min-w-0 items-stretch gap-2", stacked ? "justify-stretch" : "justify-end")}>
+        <div className={cn("flex min-w-0 items-stretch gap-2", stacked ? "contents" : "justify-end")}>
           {/* Mute — moved out of the centered cluster above and given
               `strong` (see `WideCallControlButton`'s own doc comment for
               what that darkens) per the reference screenshot, which shows
               this icon visibly darker than the rest of the bar. Behavior
               unchanged; no more wrapping `Tooltip` (see the block comment
               a few controls up for why). */}
-          {stacked ? (
-            <Button
-              variant="outline"
-              size="md"
-              className="min-w-0 flex-1 gap-1.5"
-              onClick={() => setMuted((m) => !m)}
-              disabled={isEnding}
-              aria-pressed={muted}
-            >
-              {muted ? <MicOff className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" /> : <Mic className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />}
-              {muted ? "Unmute" : "Mute"}
-            </Button>
-          ) : controlsIconOnly ? (
+          {controlsIconOnly || stacked ? (
             <Tooltip content={muted ? "Unmute" : "Mute"} placement="top">
               <CompactCallControlButton
                 icon={muted ? <MicOff className="h-5 w-5" strokeWidth={1.5} /> : <Mic className="h-5 w-5" strokeWidth={1.5} />}
                 active={muted}
                 strong
-                variant="outline"
+                variant={stacked ? undefined : "outline"}
                 aria-label={muted ? "Unmute" : "Mute"}
                 onClick={() => setMuted((m) => !m)}
                 disabled={isEnding}
@@ -1782,7 +1782,17 @@ export function VoiceCallControls({
               component, per this block's own doc comment above) instead
               of the icon+"End Call"/"Hanging Up..." text column, with a
               `Tooltip` standing in for the now-hidden label. */}
-          {controlsIconOnly ? (
+          {stacked && !isConference ? (
+            <Tooltip content={isEnding ? "Hanging Up..." : "End Call"} placement="top">
+              <CompactCallControlButton
+                icon={isEnding ? <Spinner variant="circle" size="sm" label="Hanging up" /> : <PhoneOff className="h-5 w-5" strokeWidth={1.5} />}
+                critical
+                aria-label={isEnding ? "Hanging Up..." : "End Call"}
+                onClick={handleHangUp}
+                disabled={isEnding}
+              />
+            </Tooltip>
+          ) : controlsIconOnly || stacked ? (
             <Tooltip content={isEnding ? "Hanging Up..." : "End Call"} placement="top">
               <Button
                 variant="destructive"
