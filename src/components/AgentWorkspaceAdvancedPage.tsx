@@ -195,7 +195,7 @@ import {
   HistoryConversationView,
   CustomerInformationSidePanel,
   CustomerRowInfoPanel,
-  AGENT_WORKSPACE_CUSTOMER_PANEL_TABS,
+    PHASE1_CUSTOMER_PANEL_TABS,
   type CustomerPanelTabLabel,
   buildCustomerInfoFields,
   useCustomerRecordDraft,
@@ -211,6 +211,7 @@ import {
   // Feeds the "Session" tab's editable body/footer — see
   // `sessionDetailsTabContent`'s own doc comment for the fuller "why".
   useSessionDetailsTabContent,
+  CustomerInteractionHistoryPanel,
 } from "@/components/agent-next-gen-customer-info-panel";
 // PROTOTYPE — local-only, not in lyra-ui yet. See CollapsedChannelBadge's
 // own doc comment for why, and CLAUDE.md's lyra-ui rules for the convention
@@ -456,6 +457,10 @@ function extractPriorContactInfo(entry: ContactHistoryEntry | undefined): Custom
 const SHOW_CHANNEL_TOGGLE_GROUP = false;
 /** Phase 1 right panel: the Journey Summary AI card is hidden (kept in code). */
 const SHOW_JOURNEY_SUMMARY = false;
+/** Phase 1 center panel: the Journey Summary card under Autosummary is retired (redundant to Autosummary). Kept in code, flip to `true` to bring it back. */
+const SHOW_CENTER_JOURNEY_SUMMARY = false;
+/** Phase 1: the right-hand "AI summaries" column beside the center (Customer Info + Real-Time Summary) is hidden; summaries live in the center. Flip to `true` to bring it back. */
+const SHOW_AI_SUMMARIES_COLUMN = false;
 // Per explicit request ("hide the '+' add channel button in the contact
 // page header - this will only have inbound/outbound voice capabilities"),
 // later broadened by an explicit follow-up ("hide the '+' add icon button
@@ -2366,6 +2371,12 @@ export function AgentWorkspaceAdvancedPage({
   // has no separate chat-only "identified" nuance; this is already the one
   // signal this file uses elsewhere (e.g. `customerIdentified`, below) to
   // distinguish a real customer from an unknown one.
+  // Phase 1 center panel: the Journey Summary card under Autosummary, demo cases only, once the call is accepted.
+  const showCenterJourneySummary =
+    SHOW_CENTER_JOURNEY_SUMMARY &&
+    !!activeInteraction &&
+    (activeInteraction.id === TOM_LEWIS_CALL_ID || activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) &&
+    !(activeInteraction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging);
   const customerContextOverviewInfo = useMemo(() => {
     if (!activeInteraction) return undefined;
     const base = buildCustomerContextOverviewInfo(
@@ -2383,13 +2394,20 @@ export function AgentWorkspaceAdvancedPage({
     // overridden here with copy grounded in THIS call's own refund story
     // (matching the incoming-call notice's own Case Summary), so the two
     // don't disagree once the agent navigates in via Review/Takeover.
-    // `customerCard`/`detailedSummary` are deliberately left as `base`
-    // computed them (the generic hashed "Customer Profile" card) — per
-    // explicit follow-up correction, that section stays untouched; only
-    // the accordion CONTENT below it changes.
+    // `customerCard` is deliberately left as `base` computed it (the
+    // generic hashed "Customer Profile" card). `detailedSummary` is now
+    // overridden too, per explicit request to restore the summary inside
+    // the Customer Info card — it renders there as the lines below the
+    // identity block (above "View customer info"), and must tell THIS
+    // call's story, not the generic "No prior case history" fallback.
     if (activeInteraction.id === MARCUS_WEBB_ID) {
       return {
         ...base,
+        detailedSummary: [
+          "Calling about a refund on a $200 order.",
+          "Order for noise-cancelling headphones placed last Tuesday arrived with a cracked ear cup.",
+          "Refund exceeds the AI agent's $100 auto-approval limit — escalated for human approval.",
+        ],
         snapshot: [
           "Calling about a refund on a $200 order.",
           "Order for [noise-cancelling headphones](order) placed last Tuesday arrived with a cracked ear cup.",
@@ -3726,7 +3744,7 @@ export function AgentWorkspaceAdvancedPage({
   // (its own doc comment) and left via that same back arrow, which lands
   // back on "Details".
   const [customerPanelActiveTab, setCustomerPanelActiveTab] = useState<
-    "Details" | "Transcript" | "Session Details" | "Customer Info" | "Artifacts" | "Experience Memory"
+    "Details" | "Transcript" | "Session Details" | "Customer Info" | "Artifacts" | "Experience Memory" | "Interaction History"
   >("Details");
   // Per explicit request ("when the agent confirms navigating away to view
   // the transcript, it should display the Transcript tab once it
@@ -5450,9 +5468,10 @@ export function AgentWorkspaceAdvancedPage({
   // opens on its default "Overview" tab.
   const customerInfoOverlayContent = useCustomerDetailsInteriorPanel({
     customerName: activeInteraction?.customerName,
+    onViewExperienceMemory: () => openExperienceMemoryInSidePanel(),
     recordId: activeInteraction?.customerId ?? "",
     channels: activeInteraction?.threads ?? [],
-    tabs: AGENT_WORKSPACE_CUSTOMER_PANEL_TABS,
+    tabs: PHASE1_CUSTOMER_PANEL_TABS,
     recordDraft: activeCustomerRecordDraft,
     overviewEditing: activeCustomerOverviewEditing,
     onOverviewEditingChange: setActiveCustomerOverviewEditing,
@@ -7572,7 +7591,7 @@ export function AgentWorkspaceAdvancedPage({
       // PANEL_TABS}`, below) — see `panelTabs`'s own doc comment (agent-
       // next-gen-search-panel.tsx) for why this is now threaded through
       // explicitly instead of hard-coded inside the hook.
-      panelTabs: AGENT_WORKSPACE_CUSTOMER_PANEL_TABS,
+      panelTabs: PHASE1_CUSTOMER_PANEL_TABS,
     },
   });
   const customersPanelContent: EmbeddablePanelContent = {
@@ -7608,7 +7627,7 @@ export function AgentWorkspaceAdvancedPage({
           hasPrevious={false}
           hasNext={false}
           onStartInteraction={(contact, channel, phone, skillId) => handleStartCall({ contact, channel, phone, skillId })}
-          tabs={AGENT_WORKSPACE_CUSTOMER_PANEL_TABS}
+          tabs={PHASE1_CUSTOMER_PANEL_TABS}
           onAddToast={addToast}
           hidePrevNext
         />
@@ -11115,6 +11134,7 @@ export function AgentWorkspaceAdvancedPage({
                                           // Phase 1 hides every add-person / consult / transfer control on the session row.
                                           showSessionConsultTransferAndAddParticipant={false}
                                           showSessionTransfer={false}
+                                        showSessionVoiceStatusTag
  hideAiActions={hideAiActions}
                                           hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                                           channelType={c.type}
@@ -11380,9 +11400,9 @@ export function AgentWorkspaceAdvancedPage({
                                       )
                                     }
                                     tabs={
-                                      (activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) ? customerInfoOverlayContent.headerTabs : <TabList className="px-4">
+                                      (activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) ? customerInfoOverlayContent.headerTabs : <TabList className="px-4" overflowMenu overflowBreakpoint="compact">
                                         {(panelVoiceThread
-                                          ? (["Details", "Transcript"] as const)
+                                          ? (["Details", "Interaction History", "Transcript"] as const)
                                           : (["Details", "Session Details"] as const)
                                         ).map((label) => (
                                           <Tab
@@ -11407,11 +11427,18 @@ export function AgentWorkspaceAdvancedPage({
                                   <div className="flex-1 overflow-y-auto">
                                     {(activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) ? (
                                       customerInfoOverlayContent.body
+                                    ) : customerPanelActiveTab === "Interaction History" ? (
+                                      <CustomerInteractionHistoryPanel
+                                        customerName={activeInteraction.customerName}
+                                        recordId={activeInteraction.customerId ?? activeInteraction.id}
+                                        channels={activeInteraction.threads}
+                                      />
                                     ) : customerPanelActiveTab === "Transcript" && panelVoiceThread ? (
                                       <InteractionTranscript
                                         // Phase 1 hides every add-person / consult / transfer control on the session row.
                                         showSessionConsultTransferAndAddParticipant={false}
                                         showSessionTransfer={false}
+                                        showSessionVoiceStatusTag
  hideAiActions={hideAiActions}
                                         hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                                         channelType="voice"
@@ -11451,6 +11478,7 @@ export function AgentWorkspaceAdvancedPage({
                                       <DetailsPanelAccordions
  aiFeed={aiInPanel ? renderAiPanelFeed() : undefined}
  showArtifacts={false}
+ showSnapshot={false}
  artifacts={panelArtifacts}
  onOpenArtifact={(id: string) => {
  // Opening an artifact from the hover preview closes the popover to make room for the side panel.
@@ -11476,7 +11504,6 @@ export function AgentWorkspaceAdvancedPage({
                                         // use the exact same content" rule
                                         // this file's own `onLinkCustomer`
                                         // doc comment already documents).
-                                        showRealTimeSummary
                                         realTimeSummaryUpdatedLabel={realTimeSummaryUpdatedLabel}
                                         onViewCustomerInfo={
                                           activeInteractionIsRealCustomer ? focusCustomerPanelTab : undefined
@@ -11682,9 +11709,23 @@ export function AgentWorkspaceAdvancedPage({
                         )}
                         </div>
                         <InteractionTranscript
+                          journeySummaryCard={
+                            showCenterJourneySummary && customerContextOverviewInfo?.realTimeSummary ? (
+                              <div className="w-full px-6 pt-2">
+                                <JourneySummaryCard
+                                  summary={customerContextOverviewInfo.realTimeSummary}
+                                  statusLabel="Active today"
+                                  subhead="3 interactions · today"
+                                  showDetail={false}
+                                  onViewMemory={() => openExperienceMemoryInSidePanel()}
+                                />
+                              </div>
+                            ) : undefined
+                          }
                           // Phase 1 hides every add-person / consult / transfer control on the session row.
                           showSessionConsultTransferAndAddParticipant={false}
                           showSessionTransfer={false}
+                                        showSessionVoiceStatusTag
  hideAiActions={hideAiActions}
                           hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                           channelType={activeChannelType}
@@ -12404,7 +12445,7 @@ export function AgentWorkspaceAdvancedPage({
                         </>
                         )}
                       {/* Maya's call: Real-Time Summary and Journey Summary cards in a right-hand column under the session row. */}
-                      {(activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) && (
+                      {SHOW_AI_SUMMARIES_COLUMN && (activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) && (
                         <aside
                           aria-label="AI summaries"
                           // Overlays the right edge of the conversation column, starting below the session row so the session row spans the full width.
@@ -12591,7 +12632,7 @@ export function AgentWorkspaceAdvancedPage({
                   onStartInteraction={(contact, channel, phone, skillId) =>
                     handleStartCall({ contact, channel, phone, skillId })
                   }
-                  tabs={AGENT_WORKSPACE_CUSTOMER_PANEL_TABS}
+                  tabs={PHASE1_CUSTOMER_PANEL_TABS}
                   onAddToast={addToast}
                   // Per explicit request ("hide the next/prev in the
                   // customer info cards for advanced and premium in the
@@ -13091,6 +13132,9 @@ export function AgentWorkspaceAdvancedPage({
                   onMouseEnter={onSidePanelHoverStart}
                   onMouseLeave={sidePanelResizing ? undefined : onSidePanelHoverEnd}
                   customerName={activeInteraction.customerName}
+                  onViewExperienceMemory={
+                    activeInteraction.id === LUCAS_THOMAS_ID || activeInteraction.id === MARCUS_WEBB_ID || isColdCallId(activeInteraction.id) ? () => openExperienceMemoryInSidePanel() : undefined
+                  }
                   recordId={activeInteraction.customerId}
                   channels={activeInteraction.threads}
                   startedFresh={activeInteraction.startedFresh}
@@ -13101,11 +13145,11 @@ export function AgentWorkspaceAdvancedPage({
                   // (`activeInteractionIsRealCustomer`, see that const's own
                   // doc comment above). An interaction WITH a real customer
                   // record keeps this tier's normal reduced tab set
-                  // (`AGENT_WORKSPACE_CUSTOMER_PANEL_TABS` — unlike
+                  // (`PHASE1_CUSTOMER_PANEL_TABS` — unlike
                   // Premium, this tier never used the full `CUSTOMER_PANEL_TABS`
                   // set here, so that's what "real customer" keeps, not the
                   // full set).
-                  tabs={activeInteractionIsRealCustomer ? AGENT_WORKSPACE_CUSTOMER_PANEL_TABS : (["Detail"] as const)}
+                  tabs={activeInteractionIsRealCustomer ? PHASE1_CUSTOMER_PANEL_TABS : (["Detail"] as const)}
                   onOpenHistoryConversation={(entry) =>
                     setHistoryConversationTab({ interactionId: activeInteraction.id, entry, active: true })
                   }
@@ -13292,9 +13336,9 @@ export function AgentWorkspaceAdvancedPage({
                         </div>
                       )
                       : (
-                        <TabList className="px-4">
+                        <TabList className="px-4" overflowMenu overflowBreakpoint="compact">
                           {(panelVoiceThread
-                            ? (["Details", "Transcript"] as const)
+                            ? (["Details", "Interaction History", "Transcript"] as const)
                             : (["Details", "Session Details"] as const)
                           ).map((label) => (
                             <Tab
@@ -13373,9 +13417,23 @@ export function AgentWorkspaceAdvancedPage({
                         </div>
                       ) : (
                         <InteractionTranscript
+                          journeySummaryCard={
+                            showCenterJourneySummary && customerContextOverviewInfo?.realTimeSummary ? (
+                              <div className="w-full px-6 pt-2">
+                                <JourneySummaryCard
+                                  summary={customerContextOverviewInfo.realTimeSummary}
+                                  statusLabel="Active today"
+                                  subhead="3 interactions · today"
+                                  showDetail={false}
+                                  onViewMemory={() => openExperienceMemoryInSidePanel()}
+                                />
+                              </div>
+                            ) : undefined
+                          }
                           // Phase 1 hides every add-person / consult / transfer control on the session row.
                           showSessionConsultTransferAndAddParticipant={false}
                           showSessionTransfer={false}
+                                        showSessionVoiceStatusTag
  hideAiActions={hideAiActions}
                           hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                           channelType={channelPreviewThread.type}
@@ -13425,7 +13483,13 @@ export function AgentWorkspaceAdvancedPage({
                       <div className="animate-in fade-in-0 duration-200">
                         {customerInfoOverlayContent.body}
                       </div>
-                    ) : customerPanelActiveTab === "Transcript" && panelVoiceThread ? (
+                    ) : customerPanelActiveTab === "Interaction History" ? (
+                                      <CustomerInteractionHistoryPanel
+                                        customerName={activeInteraction.customerName}
+                                        recordId={activeInteraction.customerId ?? activeInteraction.id}
+                                        channels={activeInteraction.threads}
+                                      />
+                                    ) : customerPanelActiveTab === "Transcript" && panelVoiceThread ? (
                       // A fresh `InteractionTranscript` instance, same as
                       // this tab always rendered back when it lived in the
                       // separate "Session Details" overlay — see that
@@ -13436,6 +13500,7 @@ export function AgentWorkspaceAdvancedPage({
                         // Phase 1 hides every add-person / consult / transfer control on the session row.
                         showSessionConsultTransferAndAddParticipant={false}
                         showSessionTransfer={false}
+                                        showSessionVoiceStatusTag
  hideAiActions={hideAiActions}
                         hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                         channelType="voice"
@@ -13470,6 +13535,7 @@ export function AgentWorkspaceAdvancedPage({
                       <DetailsPanelAccordions
  aiFeed={aiInPanel ? renderAiPanelFeed() : undefined}
  showArtifacts={false}
+ showSnapshot={false}
  artifacts={panelArtifacts}
  onOpenArtifact={reopenPanelArtifact}
  onViewAllArtifacts={() => setCustomerPanelActiveTab("Artifacts")}
@@ -13494,7 +13560,6 @@ export function AgentWorkspaceAdvancedPage({
                         // `realTimeSummaryUpdatedLabel` — see that state's
                         // own doc comment above (near `clockTick`) for how
                         // it's derived.
-                        showRealTimeSummary
                         realTimeSummaryUpdatedLabel={realTimeSummaryUpdatedLabel}
                         onViewCustomerInfo={
                           activeInteractionIsRealCustomer ? focusCustomerPanelTab : undefined

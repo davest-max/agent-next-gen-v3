@@ -1700,6 +1700,7 @@ export function TranscriptSessionSeparator({
   showActionCluster = true,
   showConsultTransferAndAddParticipant = true,
   showTransfer = true,
+  showVoiceStatusTag = false,
   showKebabMenu = true,
   outcomeAfterStatus = false,
   // Per explicit follow-up request (Advanced only — "hide the add
@@ -1957,6 +1958,8 @@ showViewDetails = true,
   /** Hides the Transfer action (standalone icon and its kebab item) on this session row.
    *  Voice calls set this false: Consult/Transfer lives in the voice call controls instead. */
   showTransfer?: boolean;
+  /** Shows the session status tag for voice channels (Phase 1 only). Default `false`. */
+  showVoiceStatusTag?: boolean;
   /** Reorders this session row's status tag, kebab, and Outcome button to
    *  render in that exact sequence (status tag first, then kebab, then
    *  Outcome) — via flex `order-*` utilities on each element, same
@@ -2587,7 +2590,7 @@ showViewDetails?: boolean;
                 the one piece of the cluster that stayed visible regardless
                 of `isNewThread` — a real, confirmed bug fixed here
                 alongside the header's own identical fix. */}
-            {!isNewThread && channelType !== "voice" && (
+            {!isNewThread && (channelType !== "voice" || showVoiceStatusTag) && (
               <ChannelStatusTag
                 status={session.status}
                 menuOpen={statusMenuOpen}
@@ -2878,6 +2881,7 @@ export function InteractionTranscript({
   showSessionActionCluster = true,
   showSessionConsultTransferAndAddParticipant = true,
   showSessionTransfer = true,
+  showSessionVoiceStatusTag = false,
   showSessionKebabMenu = true,
   sessionOutcomeAfterStatus = false,
   showSessionAddParticipant = true,
@@ -2895,6 +2899,7 @@ export function InteractionTranscript({
   onWrapUpComplete,
   onSnapshotLink,
   autosummaryBlue = false,
+  journeySummaryCard,
   onViewSessionDetails,
   onToggleDetailsPanel,
   detailsPanelOpen = false,
@@ -3228,6 +3233,8 @@ export function InteractionTranscript({
   showSessionConsultTransferAndAddParticipant?: boolean;
   /** Hides the Transfer action on every session row (voice calls keep Consult/Transfer in the call controls). Default `true`. */
   showSessionTransfer?: boolean;
+  /** Passed to every session separator: shows the voice status tag (Phase 1). Default `false`. */
+  showSessionVoiceStatusTag?: boolean;
   /** Passed straight through to every `TranscriptSessionSeparator` below as
    *  `showKebabMenu` — see that prop's own doc comment. Default `true`
    *  (every other call site keeps the kebab). */
@@ -3301,6 +3308,8 @@ export function InteractionTranscript({
   onSnapshotLink?: (key: string) => void;
   /** Blue (info) Autosummary header instead of purple — used for the Marcus Webb and Lucas Thomas assignments. */
   autosummaryBlue?: boolean;
+  /** Rendered directly under the Autosummary block (Phase 1: the Journey Summary card for the demo cases). Hidden together with the Autosummary by `hideAiActions`. */
+  journeySummaryCard?: React.ReactNode;
   /** Fires when "View Details" is clicked on any session row (each
    *  `TranscriptSessionSeparator`'s own `onViewDetails`, per explicit
    *  request that it stop expanding `TranscriptSessionDetails` inline and
@@ -3612,8 +3621,9 @@ export function InteractionTranscript({
   const renderContactOverviewBlock = () => (
     <AiActionCollapse hidden={hideAiActions}>{renderContactOverviewBlockInner()}</AiActionCollapse>
   );
-  const renderContactOverviewBlockInner = () =>
-    customerContextOverview ? (
+  const renderContactOverviewBlockInner = () => (
+    <>
+    {customerContextOverview ? (
       <CustomerContextOverview
         customerName={displayName}
         customerCard={customerContextOverview.customerCard}
@@ -3658,7 +3668,10 @@ export function InteractionTranscript({
           onLaunchPreviousAgentInteraction={onLaunchPreviousAgentInteraction}
         />
       )
-    );
+    )}
+    {journeySummaryCard}
+    </>
+  );
 
   // Local, per-session tag state — removing/adding a tag on one message
   // shouldn't touch any other message's tags (in this session or any
@@ -3742,7 +3755,7 @@ export function InteractionTranscript({
   // popover can never actually open to override anything in the first
   // place.
   const getSessionStatus = (session: Contact) =>
-    session.id === lastSessionId ? currentStatus ?? session.status : "Closed";
+    session.id === lastSessionId ? currentStatus ?? (channelType === "voice" && showSessionVoiceStatusTag ? "Open" : session.status) : "Closed";
 
   // Reports the current session to `onCurrentSessionChange` (see that
   // prop's own doc comment) any time it actually changes — keyed on
@@ -4353,6 +4366,7 @@ export function InteractionTranscript({
                   showActionCluster={showSessionActionCluster}
                   showConsultTransferAndAddParticipant={showSessionConsultTransferAndAddParticipant}
                   showTransfer={showSessionTransfer}
+                  showVoiceStatusTag={showSessionVoiceStatusTag}
                   showKebabMenu={showSessionKebabMenu}
                   outcomeAfterStatus={sessionOutcomeAfterStatus}
                   showAddParticipant={showSessionAddParticipant}
