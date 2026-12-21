@@ -53,10 +53,26 @@ export default {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
         },
+        "phone-ring": {
+          "0%, 60%, 100%": { transform: "rotate(0deg)" },
+          "65%": { transform: "rotate(-14deg)" },
+          "70%": { transform: "rotate(14deg)" },
+          "75%": { transform: "rotate(-10deg)" },
+          "80%": { transform: "rotate(10deg)" },
+          "85%": { transform: "rotate(0deg)" },
+        },
+        // Auto-decline / decline: the tile wipes away from right to left.
+        "wipe-left": {
+          from: { clipPath: "inset(0 0 0 0)" },
+          to: { clipPath: "inset(0 100% 0 0)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 200ms ease-in-out",
         "accordion-up": "accordion-up 200ms ease-in-out",
+        // Incoming call: phone icon shakes like a ringing phone.
+        "phone-ring": "phone-ring 2s ease-in-out infinite",
+        "wipe-left": "wipe-left 350ms ease-in forwards",
       },
     },
   },

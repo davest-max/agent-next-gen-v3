@@ -195,7 +195,7 @@ import {
   HistoryConversationView,
   CustomerInformationSidePanel,
   CustomerRowInfoPanel,
-  AGENT_WORKSPACE_CUSTOMER_PANEL_TABS,
+    PHASE1_CUSTOMER_PANEL_TABS,
   type CustomerPanelTabLabel,
   buildCustomerInfoFields,
   useCustomerRecordDraft,
@@ -211,6 +211,7 @@ import {
   // Feeds the "Session" tab's editable body/footer — see
   // `sessionDetailsTabContent`'s own doc comment for the fuller "why".
   useSessionDetailsTabContent,
+  CustomerInteractionHistoryPanel,
 } from "@/components/agent-next-gen-customer-info-panel";
 // PROTOTYPE — local-only, not in lyra-ui yet. See CollapsedChannelBadge's
 // own doc comment for why, and CLAUDE.md's lyra-ui rules for the convention
@@ -360,7 +361,6 @@ import {
   Check,
   X,
   Phone,
-  PhoneOff,
   ChevronDown,
   ChevronUp,
   type LucideIcon,
@@ -455,6 +455,12 @@ function extractPriorContactInfo(entry: ContactHistoryEntry | undefined): Custom
 // a named `const` (not a literal `false` at the use site, which trips
 // `no-constant-binary-expression`) so it comes back with a one-line flip.
 const SHOW_CHANNEL_TOGGLE_GROUP = false;
+/** Phase 1 right panel: the Journey Summary AI card is hidden (kept in code). */
+const SHOW_JOURNEY_SUMMARY = false;
+/** Phase 1 center panel: the Journey Summary card under Autosummary is retired (redundant to Autosummary). Kept in code, flip to `true` to bring it back. */
+const SHOW_CENTER_JOURNEY_SUMMARY = false;
+/** Phase 1: the right-hand "AI summaries" column beside the center (Customer Info + Real-Time Summary) is hidden; summaries live in the center. Flip to `true` to bring it back. */
+const SHOW_AI_SUMMARIES_COLUMN = false;
 // Per explicit request ("hide the '+' add channel button in the contact
 // page header - this will only have inbound/outbound voice capabilities"),
 // later broadened by an explicit follow-up ("hide the '+' add icon button
@@ -747,8 +753,8 @@ const AI_PLACEMENT_OPTIONS = [
 ];
 
 const VOICE_CONTROLS_PLACEMENT_OPTIONS = [
-  { value: "bottom", label: "Bottom (default)" },
-  { value: "top", label: "Top of left nav" },
+  { value: "bottom", label: "Bottom of the screen (default)" },
+  { value: "withinTile", label: "Within the assignment tile" },
 ];
 
 /** Left-nav slot the active call's controls are portaled into (see `voiceControlsPlacement`). Renders nothing while the
@@ -1762,9 +1768,16 @@ export function AgentWorkspaceAdvancedPage({
   // backend here to persist an outcome to, same no-op placeholder state
   // every other not-yet-wired action in this file starts from (e.g. Consult
   // / Transfer — see rule #30's own note in CLAUDE.md).
+  // Saving an Outcome after a call returns the agent to Available. It only
+  // applies while they're in After Call Work, so a status they chose
+  // themselves is never overridden.
+  const returnToAvailableAfterOutcome = () => {
+    if (agentStatus === "after-call-work") handleStatusChange("available");
+  };
   const handleOutcomeSave = () => {
     setOutcomeDraftKey(null);
     setOutcomeDraftSource(null);
+    returnToAvailableAfterOutcome();
   };
   const handleOutcomeCancel = () => {
     setOutcomeDraftKey(null);
@@ -1781,6 +1794,7 @@ export function AgentWorkspaceAdvancedPage({
   const handleOutcomeSaveAndDismiss = (interactionId: string) => {
     setOutcomeDraftKey(null);
     setOutcomeDraftSource(null);
+    returnToAvailableAfterOutcome();
     handleDismissInteraction(interactionId);
   };
   // "Save & Redial" opens the exact same "Redial Contact" dial-pad popover
@@ -1790,6 +1804,7 @@ export function AgentWorkspaceAdvancedPage({
   // `handleDialpadSubmit` recognize a matching submission as "finish
   // redialing THIS interaction" rather than an unrelated new quick dial.
   const handleOutcomeSaveAndRedial = (interactionId: string, phoneNumber: string, anchorEl: HTMLElement | null) => {
+    returnToAvailableAfterOutcome();
     setOutcomeDraftKey(null);
     setOutcomeDraftSource(null);
     setRedialActiveInteraction({ interactionId, phoneNumber });
@@ -2166,6 +2181,15 @@ export function AgentWorkspaceAdvancedPage({
   // Tom Lewis's cold incoming call rings in the left nav (Accept / Decline on his tile) until the agent answers; a ringing call has no
   // live-call UI and doesn't count as the agent being on a call.
   const [tomLewisCallRinging, setTomLewisCallRinging] = useState(false);
+  // Seconds left before an unanswered ringing call auto-returns to the queue. Counts down only while ringing.
+  const TOM_LEWIS_RING_SECONDS = 30;
+  const [tomLewisRingSeconds, setTomLewisRingSeconds] = useState(TOM_LEWIS_RING_SECONDS);
+  // The countdown shown on the ringing call (card header and channel row). Always red.
+  const renderTomLewisRingTimer = () => (
+    <span className="tabular-nums text-lyra-status-critical-strong">
+      {`00:${String(tomLewisRingSeconds).padStart(2, "0")}`}
+    </span>
+  );
   // Cold inbound calls with no AI agent (Tom rings and needs Accept; Maya is answered automatically).
   const isColdCallId = (id: string | undefined) => id === TOM_LEWIS_CALL_ID || id === MAYA_CHEN_CALL_ID;
   const findLiveVoiceThread = (interaction: Interaction) => {
@@ -2347,6 +2371,12 @@ export function AgentWorkspaceAdvancedPage({
   // has no separate chat-only "identified" nuance; this is already the one
   // signal this file uses elsewhere (e.g. `customerIdentified`, below) to
   // distinguish a real customer from an unknown one.
+  // Phase 1 center panel: the Journey Summary card under Autosummary, demo cases only, once the call is accepted.
+  const showCenterJourneySummary =
+    SHOW_CENTER_JOURNEY_SUMMARY &&
+    !!activeInteraction &&
+    (activeInteraction.id === TOM_LEWIS_CALL_ID || activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) &&
+    !(activeInteraction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging);
   const customerContextOverviewInfo = useMemo(() => {
     if (!activeInteraction) return undefined;
     const base = buildCustomerContextOverviewInfo(
@@ -2364,13 +2394,20 @@ export function AgentWorkspaceAdvancedPage({
     // overridden here with copy grounded in THIS call's own refund story
     // (matching the incoming-call notice's own Case Summary), so the two
     // don't disagree once the agent navigates in via Review/Takeover.
-    // `customerCard`/`detailedSummary` are deliberately left as `base`
-    // computed them (the generic hashed "Customer Profile" card) — per
-    // explicit follow-up correction, that section stays untouched; only
-    // the accordion CONTENT below it changes.
+    // `customerCard` is deliberately left as `base` computed it (the
+    // generic hashed "Customer Profile" card). `detailedSummary` is now
+    // overridden too, per explicit request to restore the summary inside
+    // the Customer Info card — it renders there as the lines below the
+    // identity block (above "View customer info"), and must tell THIS
+    // call's story, not the generic "No prior case history" fallback.
     if (activeInteraction.id === MARCUS_WEBB_ID) {
       return {
         ...base,
+        detailedSummary: [
+          "Calling about a refund on a $200 order.",
+          "Order for noise-cancelling headphones placed last Tuesday arrived with a cracked ear cup.",
+          "Refund exceeds the AI agent's $100 auto-approval limit — escalated for human approval.",
+        ],
         snapshot: [
           "Calling about a refund on a $200 order.",
           "Order for [noise-cancelling headphones](order) placed last Tuesday arrived with a cracked ear cup.",
@@ -2752,14 +2789,18 @@ export function AgentWorkspaceAdvancedPage({
   const activeChannelAwaitingSeverity: "success" | "warning" | "critical" | undefined = activeChannel?.awaitingResponse
     ? getAwaitingSeverity(clockTick - (activeChannel.lastCustomerMessageTick ?? activeChannel.startTick))
     : undefined;
-  // Hold SLA for the ACTIVE voice channel: a held call escalates to "warning"
-  // at 15s and "critical" at 30s (lyra-ui's `getHoldSeverity`, same
-  // thresholds as every hold-time badge). Drives the inline alert banner
-  // below, same style as the chat awaiting-SLA banner. `undefined` unless
-  // the active channel is a voice call currently on hold.
+  // Hold SLA banner tiers for the ACTIVE voice channel (app-local, not the
+  // hold timer's colour — every hold timer stays red via lyra-ui's
+  // `getHoldSeverity`). Hidden under 15s, "warning" from 15s, "critical"
+  // (error) from 30s. `undefined` unless the active channel is on hold.
+  const HOLD_BANNER_WARNING_SECONDS = 15;
+  const HOLD_BANNER_CRITICAL_SECONDS = 30;
   const activeChannelHoldSeverity: "success" | "warning" | "critical" | undefined =
     activeChannel?.type === "voice" && activeChannel.heldByAgent && activeChannel.heldSinceTick !== undefined
-      ? getHoldSeverity(clockTick - activeChannel.heldSinceTick)
+      ? (() => {
+          const s = clockTick - activeChannel.heldSinceTick;
+          return s >= HOLD_BANNER_CRITICAL_SECONDS ? "critical" : s >= HOLD_BANNER_WARNING_SECONDS ? "warning" : "success";
+        })()
       : undefined;
   // "interactions" removed from this page's own tab set — that content
   // moved to the Search right panel instead (see `searchContent`'s own
@@ -2825,10 +2866,9 @@ export function AgentWorkspaceAdvancedPage({
   });
   // Which left-nav app (if any) is open in the main area.
   const [leftNavView, setLeftNavView] = useState<DisplayableKey | null>(null);
-  // Settings → "Voice controls location": "bottom" (default, bar under the main container) or "top" (stacked
-  // controls pinned at the top of the left nav while a call is active; falls back to the bottom bar while the left
-  // nav is collapsed/hidden since the slot isn't mounted then).
-  const [voiceControlsPlacement, setVoiceControlsPlacement] = useState<"bottom" | "top">("bottom");
+  // Settings → "Voice controls location": "bottom" (default, bar under the main container) or "withinTile" (the full
+  // controls embedded in the active call's own assignment tile in the left nav; the ringing tile keeps Accept/Decline only).
+  const [voiceControlsPlacement, setVoiceControlsPlacement] = useState<"bottom" | "withinTile">("bottom");
   // Settings → "AI display": "inline" (default: AI cards, interstitials and approvals sit in the transcript) or "panel"
   // (all of that moves to the Contact Details panel; the main area shows just the voice transcript / chat).
   const [aiPlacement, setAiPlacement] = useState<"inline" | "panel">("inline");
@@ -2856,8 +2896,6 @@ export function AgentWorkspaceAdvancedPage({
   const [noInteractionCollapse, setNoInteractionCollapse] = useState(false);
   const [copilotSlotEl, setCopilotSlotEl] = useState<HTMLDivElement | null>(null);
   const stripAi = (msgs: TranscriptMessage[]) => (aiInPanel ? msgs.filter((m) => !isAiActionMessage(m)) : msgs);
-  const [voiceSlotEl, setVoiceSlotEl] = useState<HTMLDivElement | null>(null);
-  const voiceControlsAtTop = voiceControlsPlacement === "top" && voiceSlotEl !== null;
   // Row selected in the App Header Customers panel (its own slide-out, separate from the main-area table's).
   const [headerCustomerRow, setHeaderCustomerRow] = useState<CustomerListRecord | null>(null);
 
@@ -3449,6 +3487,7 @@ export function AgentWorkspaceAdvancedPage({
         prev.some((i) => i.id === TOM_LEWIS_CALL_ID) ? prev : [...prev, buildTomLewisCallInteraction(clockTickRef.current)]
       );
       setNavOpen(true);
+      setTomLewisRingSeconds(TOM_LEWIS_RING_SECONDS);
       setTomLewisCallRinging(true);
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -3531,17 +3570,57 @@ export function AgentWorkspaceAdvancedPage({
     });
   };
   const [tomLewisCallLeaving, setTomLewisCallLeaving] = useState(false);
-  const handleDeclineTomLewisCall = () => {
-    if (tomLewisCallLeaving) return;
-    addToast({ variant: "info", title: "Call declined", message: "Tom Lewis call declined", duration: 4000 });
-    setTomLewisCallLeaving(true);
-    // Let the tile animate out before removing it.
+  // The result shown in the tile's footer before it wipes away (replaces the bottom-right toast for these two cases).
+  const [tomLewisOutcomeNote, setTomLewisOutcomeNote] = useState<string | null>(null);
+  // When the assignment list changes, the tiles that remain glide to their new
+  // positions instead of jumping. Layout positions (`offsetTop`) are used, not
+  // `getBoundingClientRect`, so a tile still mid-glide isn't measured wrongly.
+  const assignmentTileRefs = useRef(new Map<string, HTMLDivElement>());
+  const assignmentTileTops = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const nextTops = new Map<string, number>();
+    assignmentTileRefs.current.forEach((el, id) => {
+      const top = el.offsetTop;
+      nextTops.set(id, top);
+      const prevTop = assignmentTileTops.current.get(id);
+      if (prevTop === undefined || reduceMotion) return;
+      const delta = prevTop - top;
+      if (Math.abs(delta) < 1) return;
+      el.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], {
+        duration: 240,
+        easing: "cubic-bezier(0.2, 0, 0, 1)",
+      });
+    });
+    assignmentTileTops.current = nextTops;
+  });
+  // Shared by Decline (agent action) and the countdown reaching zero (auto-return to queue).
+  const dismissTomLewisCall = (note: string) => {
+    if (tomLewisCallLeaving || tomLewisOutcomeNote) return;
+    setTomLewisOutcomeNote(note);
+    // Hold the result on the tile long enough to read, then wipe it away.
     window.setTimeout(() => {
-      setTomLewisCallRinging(false);
-      setInteractions((prev) => prev.filter((i) => i.id !== TOM_LEWIS_CALL_ID));
-      setTomLewisCallLeaving(false);
-    }, 350);
+      setTomLewisCallLeaving(true);
+      window.setTimeout(() => {
+        setTomLewisCallRinging(false);
+        setInteractions((prev) => prev.filter((i) => i.id !== TOM_LEWIS_CALL_ID));
+        setTomLewisCallLeaving(false);
+        setTomLewisOutcomeNote(null);
+      }, 350);
+    }, 1500);
   };
+  const handleDeclineTomLewisCall = () => dismissTomLewisCall("Call declined. Returned to queue.");
+  const handleTomLewisReturnToQueue = () => dismissTomLewisCall("No answer. Returned to queue.");
+  // Count down while the call rings; at zero it goes back to the queue automatically.
+  useEffect(() => {
+    if (!tomLewisCallRinging || tomLewisCallLeaving) return;
+    const id = window.setInterval(() => setTomLewisRingSeconds((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearInterval(id);
+  }, [tomLewisCallRinging, tomLewisCallLeaving]);
+  useEffect(() => {
+    if (tomLewisCallRinging && !tomLewisCallLeaving && tomLewisRingSeconds === 0) handleTomLewisReturnToQueue();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tomLewisRingSeconds, tomLewisCallRinging, tomLewisCallLeaving]);
   const [showWelcomeModal, setShowWelcomeModal] = useState(true);
   // Flushes whatever `fireAgentLegStatusToast` deferred (further up this
   // component) the moment the welcome modal actually closes (Go Available /
@@ -3665,7 +3744,7 @@ export function AgentWorkspaceAdvancedPage({
   // (its own doc comment) and left via that same back arrow, which lands
   // back on "Details".
   const [customerPanelActiveTab, setCustomerPanelActiveTab] = useState<
-    "Details" | "Transcript" | "Session Details" | "Customer Info" | "Artifacts" | "Experience Memory"
+    "Details" | "Transcript" | "Session Details" | "Customer Info" | "Artifacts" | "Experience Memory" | "Interaction History"
   >("Details");
   // Per explicit request ("when the agent confirms navigating away to view
   // the transcript, it should display the Transcript tab once it
@@ -3861,6 +3940,7 @@ export function AgentWorkspaceAdvancedPage({
                               subhead={activeInteraction.id === LUCAS_THOMAS_ID ? realTimeSummaryUpdatedLabel : "Updated 2:14 PM"}
                             />
                           </div>
+                          {SHOW_JOURNEY_SUMMARY && (
                           <div className="w-full max-w-[350px]">
                             {activeInteraction.id === LUCAS_THOMAS_ID ? (
                               <JourneySummaryCard
@@ -3887,6 +3967,7 @@ export function AgentWorkspaceAdvancedPage({
                             />
                             )}
                           </div>
+                          )}
                               </>
     );
   };
@@ -5058,13 +5139,12 @@ export function AgentWorkspaceAdvancedPage({
   // — not just the interaction currently being VIEWED, so switching over to
   // check on a different customer's chat mid-call doesn't incorrectly clear
   // "Working" the instant the voice call scrolls out of view.
-  // `preCallStatusRef` remembers whatever status was active the moment the
-  // call started, so hanging up restores it (Available/Unavailable/a
-  // specific reason code) instead of always falling back to one hardcoded
-  // default — same "restore what was there before" pattern
-  // `connectAgentLegSignal`'s own effect (agent-profile.tsx) already uses
-  // for a comparable "external signal drives an internal transition"
-  // shape. Deliberately keyed only on `isOnVoiceCall` (not `agentStatus`
+  // Hanging up moves the agent to "After Call Work" (per explicit request),
+  // not back to whatever status they had before the call. The earlier
+  // "restore what was there before" pattern was removed for that reason.
+  // (`connectAgentLegSignal`'s own effect in agent-profile.tsx uses a similar
+  // external-signal-drives-a-transition shape.)
+  // Deliberately keyed only on `isOnVoiceCall` (not `agentStatus`
   // too) — this is an edge-triggered effect reacting to the call actually
   // starting/ending, not something that should re-fire just because
   // `agentStatus` itself changed for some unrelated reason.
@@ -5077,17 +5157,15 @@ export function AgentWorkspaceAdvancedPage({
   const isOnVoiceCall = interactions.some(
     (i) => !i.closed && !i.voiceCallEnded && !(i.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging) && i.threads.some((t) => t.type === "voice")
   );
-  const preCallStatusRef = useRef<AgentStatus | null>(null);
   useEffect(() => {
     if (isOnVoiceCall) {
       if (agentStatus !== "working") {
-        preCallStatusRef.current = agentStatus;
         setAgentStatus("working");
         setElapsedSeconds(0);
       }
     } else if (agentStatus === "working") {
-      setAgentStatus(preCallStatusRef.current ?? "unavailable");
-      preCallStatusRef.current = null;
+      // Ending a call puts the agent into After Call Work, not back to their pre-call status.
+      setAgentStatus("after-call-work");
       setElapsedSeconds(0);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -5390,9 +5468,10 @@ export function AgentWorkspaceAdvancedPage({
   // opens on its default "Overview" tab.
   const customerInfoOverlayContent = useCustomerDetailsInteriorPanel({
     customerName: activeInteraction?.customerName,
+    onViewExperienceMemory: () => openExperienceMemoryInSidePanel(),
     recordId: activeInteraction?.customerId ?? "",
     channels: activeInteraction?.threads ?? [],
-    tabs: AGENT_WORKSPACE_CUSTOMER_PANEL_TABS,
+    tabs: PHASE1_CUSTOMER_PANEL_TABS,
     recordDraft: activeCustomerRecordDraft,
     overviewEditing: activeCustomerOverviewEditing,
     onOverviewEditingChange: setActiveCustomerOverviewEditing,
@@ -7512,7 +7591,7 @@ export function AgentWorkspaceAdvancedPage({
       // PANEL_TABS}`, below) — see `panelTabs`'s own doc comment (agent-
       // next-gen-search-panel.tsx) for why this is now threaded through
       // explicitly instead of hard-coded inside the hook.
-      panelTabs: AGENT_WORKSPACE_CUSTOMER_PANEL_TABS,
+      panelTabs: PHASE1_CUSTOMER_PANEL_TABS,
     },
   });
   const customersPanelContent: EmbeddablePanelContent = {
@@ -7548,7 +7627,7 @@ export function AgentWorkspaceAdvancedPage({
           hasPrevious={false}
           hasNext={false}
           onStartInteraction={(contact, channel, phone, skillId) => handleStartCall({ contact, channel, phone, skillId })}
-          tabs={AGENT_WORKSPACE_CUSTOMER_PANEL_TABS}
+          tabs={PHASE1_CUSTOMER_PANEL_TABS}
           onAddToast={addToast}
           hidePrevNext
         />
@@ -7820,6 +7899,8 @@ export function AgentWorkspaceAdvancedPage({
         out.push(
           <div key="history" className={wrap || undefined}>
                       <ContactHistoryCard
+                        onRedialEntry={(entry, anchorEl) => handleRedialButtonClick(entry, anchorEl)}
+                        redialDisabled={agentOnActiveVoiceCall}
                         onSelectEntry={(entry) => {
                           // Clicking the row that's ALREADY selected closes
                           // the panel instead of re-opening it on itself —
@@ -8570,6 +8651,214 @@ export function AgentWorkspaceAdvancedPage({
     </div>
   ) : null;
 
+  // The live voice call controls. Rendered once, then placed either at the bottom of the screen
+  // (`voiceControlsPlacement === "bottom"`) or inside the active call's own assignment tile
+  // (`"withinTile"`, via that tile's `footerAction`). Never both at once.
+  const liveVoiceCallElement =
+    liveVoiceCallInteraction &&
+    liveVoiceCallThread &&
+    !(marcusWebbReviewing && liveVoiceCallInteraction.id === MARCUS_WEBB_ID) ? (
+            <VoiceCallControls
+              showTranscriptControl
+              showConsultTransfer={false}
+              // Per explicit follow-up request/reference screenshot, now
+              // that this bar sits directly on the page background instead
+              // of at the bottom of the transcript column: overrides this
+              // component's own default `bg-lyra-bg-surface-base px-4
+              // py-2` (wide) / `px-2 py-2` (compact) — both branches share
+              // one root node (see that node's own doc comment,
+              // agent-next-gen-voice-call-controls.tsx), so this one
+              // `className` reaches whichever is currently showing. No
+              // white card background, no left/right inset (flush with
+              // `Container`'s own edges), 8px top padding only (was 8px on
+              // every side) — `pt-2 pb-0` (not `py-0`) so top and bottom
+              // can differ; `cn`'s own tailwind-merge cleanly drops the
+              // conflicting defaults for all four (background + all three
+              // padding axes) rather than fighting them. `animate-in
+              // slide-in-from-bottom-4 fade-in-0 duration-200` per explicit
+              // follow-up request ("animate up the call controls / action
+              // bar when they are instantiated") — tailwindcss-animate's own
+              // entrance utilities, replaying on their own every time this
+              // mounts fresh (a real call starting, or `marcusWebbReviewing`
+              // switching back to `false`) without needing a `key`.
+              stacked={voiceControlsPlacement === "withinTile"}
+              className={
+                voiceControlsPlacement === "withinTile"
+                  ? "bg-transparent px-0 pt-0 pb-2 animate-in fade-in-0 duration-200"
+                  : "bg-transparent px-0 pt-2 pb-0 animate-in slide-in-from-bottom-4 fade-in-0 duration-200"
+              }
+              // Per explicit request ("hide the video button in v3 for now
+              // - keep it in phase 2"): re-using the same `showAddVideo`
+              // flag Agent Workspace 2.0 Phase 1 already established (see
+              // that prop's own doc comment, agent-next-gen-voice-call-
+              // controls.tsx) rather than a new one, since it's the exact
+              // same "not ready yet, coming back later" gate.
+              showAddVideo={false}
+              // Per explicit request ("when a call is placed on hold, add
+              // an on hold timer below the call timer in the call controls
+              // and in the interaction nav item") — same `Thread.
+              // heldByAgent`/`onHoldChange` wiring Agent Workspace 2.0's
+              // own identical call site already established (see that
+              // field's own doc comment, agent-next-gen-interaction-
+              // dashboard.tsx), plus the new `heldSinceTick` companion
+              // field (same file) this request adds, set/cleared in
+              // lockstep with `heldByAgent` right here so
+              // `onHoldElapsedSeconds` below always has a real start point
+              // to diff `clockTick` against whenever `onHold` is true.
+              onHold={liveVoiceCallThread.heldByAgent}
+              onHoldChange={(next) => {
+                setInteractions((prev) =>
+                  prev.map((interaction) =>
+                    interaction.id === liveVoiceCallInteraction.id
+                      ? {
+                          ...interaction,
+                          threads: interaction.threads.map((c) =>
+                            c.id === liveVoiceCallThread.id
+                              ? { ...c, heldByAgent: next, heldSinceTick: next ? clockTick : undefined }
+                              : c
+                          ),
+                        }
+                      : interaction
+                  )
+                );
+              }}
+              onHoldElapsedSeconds={
+                liveVoiceCallThread.heldSinceTick !== undefined
+                  ? clockTick - liveVoiceCallThread.heldSinceTick
+                  : undefined
+              }
+              onHangUp={() => {
+                const endedInteractionId = liveVoiceCallInteraction.id;
+                const endedThreadKey = liveVoiceCallThread.id ?? liveVoiceCallThread.type ?? "channel";
+                // Lucas's call is placed from his chat: the chat stays the main content (and the outcome is logged against it) until the assignment is dismissed.
+                const lucasChatThread =
+                  endedInteractionId === LUCAS_THOMAS_ID
+                    ? liveVoiceCallInteraction.threads.find((t) => t.type === "chat")
+                    : undefined;
+                const outcomeThreadKey = lucasChatThread ? (lucasChatThread.id ?? lucasChatThread.type) : endedThreadKey;
+                setInteractions((prev) =>
+                  prev.map((i) =>
+                    i.id === endedInteractionId
+                      ? {
+                          ...i,
+                          voiceCallEnded: true,
+                          // Per explicit request ("when a call is ended,
+                          // open the outcome menu ... for the active
+                          // contact"): force the tab bar onto the voice
+                          // channel that just ended, regardless of
+                          // whichever channel tab happened to be selected
+                          // — otherwise `activeChannelOutcomeKey` below
+                          // (built from whatever tab IS selected) wouldn't
+                          // match the outcome popover this opens for the
+                          // voice channel specifically, and it would
+                          // silently fail to show.
+                          currentThreadId: outcomeThreadKey,
+                          // Lucas's call row leaves the nav card on hang-up; only the chat remains.
+                          ...(lucasChatThread ? { threads: i.threads.filter((t) => t.type !== "voice") } : {}),
+                        }
+                      : i
+                  )
+                );
+                setVoiceVideoWindowOpen(false);
+                setVoiceVideoFullScreen(false);
+                // A call that's ended should never leave `marcusWebbReviewing`
+                // stuck `true` for next time — see that state's own doc
+                // comment (above, with the rest of the Marcus Webb state).
+                if (endedInteractionId === MARCUS_WEBB_ID) setMarcusWebbReviewing(false);
+                // Per explicit request: ending a call opens the Log
+                // Outcome popover for that call's session row — navigating
+                // back to it first (same `switchActiveInteraction` every
+                // other navigation path uses) if the agent isn't already
+                // on it, rather than opening a popover on a row that isn't
+                // even visible.
+                if (endedInteractionId !== activeInteractionId) {
+                  switchActiveInteraction(endedInteractionId);
+                }
+                handleOutcomeOpenChange(`${endedInteractionId}:${outcomeThreadKey}`, true, "transcript");
+              }}
+              elapsedSeconds={clockTick - liveVoiceCallThread.startTick}
+              onAddToast={addToast}
+              onToggleTranscript={
+                isViewingLiveVoiceCallInteraction
+                  ? () => {
+                      if (sidePanelOpen && customerPanelActiveTab === "Transcript") {
+                        setSidePanelOpen(false);
+                      } else {
+                        setCustomerPanelActiveTab("Transcript");
+                        setSidePanelOpen(true);
+                      }
+                    }
+                  : undefined
+              }
+              transcriptOpen={isViewingLiveVoiceCallInteraction && sidePanelOpen && customerPanelActiveTab === "Transcript"}
+              // Per explicit request: the Transcript trigger stays visible
+              // even while away from the interaction that owns this call
+              // (unlike Video, still hidden outright via `undefined` above)
+              // — clicking it opens a confirm `Popover` (inside
+              // `VoiceCallControls` itself, anchored to the trigger) asking
+              // whether to navigate back, rather than acting on the wrong
+              // interaction's `sidePanelOpen`/`customerPanelActiveTab`.
+              transcriptNeedsConfirm={!isViewingLiveVoiceCallInteraction}
+              onConfirmViewTranscript={() => {
+                if (!liveVoiceCallInteraction) return;
+                // Set BEFORE switching — see `pendingCustomerPanelTabRef`'s
+                // own doc comment for why a direct `setCustomerPanelActiveTab`
+                // call here gets silently overwritten back to "Details" by
+                // the interaction-switch reset effect a render later.
+                pendingCustomerPanelTabRef.current = "Transcript";
+                switchActiveInteraction(liveVoiceCallInteraction.id);
+                setSidePanelOpen(true);
+              }}
+              onToggleVideo={
+                isViewingLiveVoiceCallInteraction
+                  ? () =>
+                      setVoiceVideoWindowOpen((v) => {
+                        const next = !v;
+                        if (!next) setVoiceVideoFullScreen(false);
+                        return next;
+                      })
+                  : undefined
+              }
+              videoOpen={isViewingLiveVoiceCallInteraction && voiceVideoWindowOpen}
+              // Per explicit follow-up request/reference screenshot ("add
+              // the customer avatar. Add the name / number/email above the
+              // timer"): same fallback order `activeUnknownContactIdentifier`
+              // above already uses for "whatever we can display for this
+              // customer" — a real name first, then the human-readable
+              // address, then the raw dialed/typed value, then this card's
+              // own stable id as the last resort (there's always SOME
+              // string). `customerInitials` is intentionally left unpassed
+              // here — deriving real initials would duplicate lyra-ui's own
+              // unexported `getInitials` (interaction-nav-item.tsx) rather
+              // than reuse it, so for now every live call shows the generic
+              // white `User` fallback glyph the component already falls
+              // back to without it, matching the reference screenshot's own
+              // unmatched-quickdial-number example. Per explicit follow-up
+              // request ("avatars within the contact and call details
+              // should be the initials of the customer OR a customer
+              // avatar if no customer name is known"): now reuses this
+              // file's own `initialsFor` (already imported for the current
+              // agent's own avatar, above) the same way
+              // `buildCustomerContextOverviewInfo` derives
+              // `customerCard.avatarInitials` — gated on
+              // `liveVoiceCallInteractionIsRealCustomer` (just above) so an
+              // unidentified/ad-hoc caller's raw dialed number still falls
+              // back to the generic glyph instead of nonsense initials
+              // derived from digits.
+              customerLabel={
+                liveVoiceCallInteraction.customerName ??
+                liveVoiceCallThread.addressLabel ??
+                liveVoiceCallThread.value ??
+                liveVoiceCallInteraction.id
+              }
+              customerInitials={
+                liveVoiceCallInteractionIsRealCustomer && liveVoiceCallInteraction.customerName
+                  ? initialsFor(liveVoiceCallInteraction.customerName)
+                  : undefined
+              }
+            />
+    ) : null;
+
   return (
     <div className="flex flex-col h-screen bg-lyra-bg-surface-shell overflow-hidden animate-in fade-in-0 duration-500">
       {/* Marcus's Next Best Action card lives in a persistent host node (moved into the transcript by PersistentHostSlot),
@@ -9061,7 +9350,6 @@ export function AgentWorkspaceAdvancedPage({
               // `compact` — see 2.0's own copy for the full reasoning.
               compact
             />
-            <LeftNavVoiceSlot expanded={navOpen} slotRef={setVoiceSlotEl} />
             </>
           }
           // Home + Settings — per explicit request ("move the home button
@@ -9294,8 +9582,11 @@ export function AgentWorkspaceAdvancedPage({
                     // Still blanked once `slaSuppressed` (closed/resolved)
                     // — same "nothing left to time" reasoning as every
                     // other channel type.
-                    elapsed: slaSuppressed
-                      ? ""
+                    elapsed:
+                      interaction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging
+                        ? renderTomLewisRingTimer()
+                        : slaSuppressed
+                        ? ""
                       : c.type === "voice"
                       ? formatElapsedTime(clockTick - c.startTick)
                       : !hasCustomerResponded(c)
@@ -9749,10 +10040,32 @@ export function AgentWorkspaceAdvancedPage({
                   (c) => c.type === "voice" && c.heldByAgent
                 )?.heldSinceTick;
                 return (
+                  <div
+                    key={interaction.id}
+                    ref={(el) => {
+                      if (el) assignmentTileRefs.current.set(interaction.id, el);
+                      else assignmentTileRefs.current.delete(interaction.id);
+                    }}
+                    className={
+                      interaction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging
+                        ? `relative w-full mb-2 rounded-lyra-sm [&>*]:mb-0 [&_button:has(.text-lyra-status-info-strong)]:hidden ${
+                            tomLewisCallLeaving ? "animate-wipe-left" : ""
+                          }`
+                        : undefined
+                    }
+                  >
+                  {tomLewisOutcomeNote && interaction.id === TOM_LEWIS_CALL_ID ? (
+                    // After Decline / auto-return the tile is just the result: no name, channel, skill or timer.
+                    // Announced to screen readers by InlineNotification's own status role.
+                    <InlineNotification variant="info" className="w-full border border-lyra-status-info-strong animate-in fade-in-0 duration-200">
+                      {tomLewisOutcomeNote}
+                    </InlineNotification>
+                  ) : (
                   <InteractionNavCard
-                    leaving={interaction.id === TOM_LEWIS_CALL_ID && tomLewisCallLeaving}
+                    // The auto-return / decline exit is a clip-wipe on this wrapper, not lyra-ui's slide-up.
+                    leaving={false}
                     // While the call is unanswered and the nav is collapsed, show the hover preview automatically.
-                    forceHoverOpen={interaction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging && !tomLewisCallLeaving}
+                    forceHoverOpen={interaction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging}
                     key={interaction.id}
                     currentChannelType={currentChannelType}
                     showChannelBadge={channels.length <= 1}
@@ -9828,7 +10141,9 @@ export function AgentWorkspaceAdvancedPage({
                     // (`cardHeldSinceTick === undefined`), exactly as
                     // before this feature existed.
                     elapsed={
-                      cardHeldSinceTick !== undefined
+                      interaction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging ? (
+                        renderTomLewisRingTimer()
+                      ) : cardHeldSinceTick !== undefined
                         ? formatElapsedTime(clockTick - cardHeldSinceTick)
                         : earliestStart !== undefined
                         ? formatElapsedTime(cardAwaitingWaitSeconds ?? clockTick - earliestStart)
@@ -9868,11 +10183,15 @@ export function AgentWorkspaceAdvancedPage({
                               handleAcceptTomLewisCall();
                             }}
                           >
-                            <Phone className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+                            <Phone
+                              className="h-4 w-4 origin-center motion-reduce:animate-none animate-phone-ring"
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                            />
                             Accept
                           </Button>
                           <Button
-                            variant="destructive"
+                            variant="outline"
                             size="md"
                             className="flex-1"
                             onClick={(e: React.MouseEvent) => {
@@ -9880,10 +10199,11 @@ export function AgentWorkspaceAdvancedPage({
                               handleDeclineTomLewisCall();
                             }}
                           >
-                            <PhoneOff className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                             Decline
                           </Button>
                         </div>
+                      ) : interaction.id === liveVoiceCallInteraction?.id && voiceControlsPlacement === "withinTile" ? (
+                        liveVoiceCallElement
                       ) : undefined
                     }
                     headerAction={
@@ -9929,6 +10249,8 @@ export function AgentWorkspaceAdvancedPage({
                     currentChannelKey={currentId}
                     onCurrentChannelChange={(key) => handleChannelSelect(interaction.id, key)}
                   />
+                  )}
+                  </div>
                 );
               })}
             </>
@@ -10092,7 +10414,7 @@ export function AgentWorkspaceAdvancedPage({
                         label="Voice controls location"
                         options={VOICE_CONTROLS_PLACEMENT_OPTIONS}
                         value={voiceControlsPlacement}
-                        onValueChange={(v) => setVoiceControlsPlacement(v as "bottom" | "top")}
+                        onValueChange={(v) => setVoiceControlsPlacement(v as "bottom" | "withinTile")}
                       />
                     </div>
                     <fieldset className="mt-4 flex flex-col gap-3">
@@ -10809,6 +11131,10 @@ export function AgentWorkspaceAdvancedPage({
                                         </div>
                                       ) : (
                                         <InteractionTranscript
+                                          // Phase 1 hides every add-person / consult / transfer control on the session row.
+                                          showSessionConsultTransferAndAddParticipant={false}
+                                          showSessionTransfer={false}
+                                        showSessionVoiceStatusTag
  hideAiActions={hideAiActions}
                                           hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                                           channelType={c.type}
@@ -11074,9 +11400,9 @@ export function AgentWorkspaceAdvancedPage({
                                       )
                                     }
                                     tabs={
-                                      (activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) ? customerInfoOverlayContent.headerTabs : <TabList className="px-4">
+                                      (activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) ? customerInfoOverlayContent.headerTabs : <TabList className="px-4" overflowMenu overflowBreakpoint="compact">
                                         {(panelVoiceThread
-                                          ? (["Details", "Transcript", "Session Details"] as const)
+                                          ? (["Details", "Interaction History", "Transcript"] as const)
                                           : (["Details", "Session Details"] as const)
                                         ).map((label) => (
                                           <Tab
@@ -11101,8 +11427,18 @@ export function AgentWorkspaceAdvancedPage({
                                   <div className="flex-1 overflow-y-auto">
                                     {(activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) ? (
                                       customerInfoOverlayContent.body
+                                    ) : customerPanelActiveTab === "Interaction History" ? (
+                                      <CustomerInteractionHistoryPanel
+                                        customerName={activeInteraction.customerName}
+                                        recordId={activeInteraction.customerId ?? activeInteraction.id}
+                                        channels={activeInteraction.threads}
+                                      />
                                     ) : customerPanelActiveTab === "Transcript" && panelVoiceThread ? (
                                       <InteractionTranscript
+                                        // Phase 1 hides every add-person / consult / transfer control on the session row.
+                                        showSessionConsultTransferAndAddParticipant={false}
+                                        showSessionTransfer={false}
+                                        showSessionVoiceStatusTag
  hideAiActions={hideAiActions}
                                         hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                                         channelType="voice"
@@ -11141,6 +11477,8 @@ export function AgentWorkspaceAdvancedPage({
                                     ) : (
                                       <DetailsPanelAccordions
  aiFeed={aiInPanel ? renderAiPanelFeed() : undefined}
+ showArtifacts={false}
+ showSnapshot={false}
  artifacts={panelArtifacts}
  onOpenArtifact={(id: string) => {
  // Opening an artifact from the hover preview closes the popover to make room for the side panel.
@@ -11166,7 +11504,6 @@ export function AgentWorkspaceAdvancedPage({
                                         // use the exact same content" rule
                                         // this file's own `onLinkCustomer`
                                         // doc comment already documents).
-                                        showRealTimeSummary
                                         realTimeSummaryUpdatedLabel={realTimeSummaryUpdatedLabel}
                                         onViewCustomerInfo={
                                           activeInteractionIsRealCustomer ? focusCustomerPanelTab : undefined
@@ -11357,9 +11694,8 @@ export function AgentWorkspaceAdvancedPage({
                             </InlineNotification>
                           </div>
                         )}
-                        {/* Hold SLA banner — voice calls on hold: same inline
-                            alert style as the chat SLA banner above, warning
-                            at 15s on hold, error at 30s. */}
+                        {/* Hold SLA banner — voice calls on hold: hidden until
+                            15s, warning from 15s, error from 30s. */}
                         {!activeInteraction.closed &&
                           !activeInteraction.voiceCallEnded &&
                           (activeChannelHoldSeverity === "warning" || activeChannelHoldSeverity === "critical") && (
@@ -11373,6 +11709,23 @@ export function AgentWorkspaceAdvancedPage({
                         )}
                         </div>
                         <InteractionTranscript
+                          journeySummaryCard={
+                            showCenterJourneySummary && customerContextOverviewInfo?.realTimeSummary ? (
+                              <div className="w-full px-6 pt-2">
+                                <JourneySummaryCard
+                                  summary={customerContextOverviewInfo.realTimeSummary}
+                                  statusLabel="Active today"
+                                  subhead="3 interactions · today"
+                                  showDetail={false}
+                                  onViewMemory={() => openExperienceMemoryInSidePanel()}
+                                />
+                              </div>
+                            ) : undefined
+                          }
+                          // Phase 1 hides every add-person / consult / transfer control on the session row.
+                          showSessionConsultTransferAndAddParticipant={false}
+                          showSessionTransfer={false}
+                                        showSessionVoiceStatusTag
  hideAiActions={hideAiActions}
                           hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                           channelType={activeChannelType}
@@ -11409,6 +11762,8 @@ export function AgentWorkspaceAdvancedPage({
                           // all (`showViewDetails` defaults `true` here,
                           // unlike every other call site on this page).
                           viewDetailsLabel="Session Details"
+                          // Voice calls have no session details to open: hide the link and its divider.
+                          showViewDetails={activeChannel?.type !== "voice"}
                           skillLabel={activeChannel?.preview}
                           // Per-Thread — see `Thread.startedFresh`'s own doc
                           // comment for why this reads the ACTIVE channel's
@@ -11710,6 +12065,8 @@ export function AgentWorkspaceAdvancedPage({
                           // call site uses) — see `InteractionTranscript`'s
                           // own outcome props' doc comment.
                           outcomeOpen={outcomeDraftKey === activeChannelOutcomeKey && outcomeDraftSource === "transcript"}
+                          // An incoming call isn't accepted yet: no Outcome in the header.
+                          hideOutcome={activeInteraction.id === TOM_LEWIS_CALL_ID && tomLewisCallRinging}
                           onOutcomeOpenChange={(open) => handleOutcomeOpenChange(activeChannelOutcomeKey!, open, "transcript")}
                           outcomeTags={outcomeDraft.tags}
                           onOutcomeTagsChange={handleOutcomeTagsChange}
@@ -12088,7 +12445,7 @@ export function AgentWorkspaceAdvancedPage({
                         </>
                         )}
                       {/* Maya's call: Real-Time Summary and Journey Summary cards in a right-hand column under the session row. */}
-                      {(activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) && (
+                      {SHOW_AI_SUMMARIES_COLUMN && (activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) && (
                         <aside
                           aria-label="AI summaries"
                           // Overlays the right edge of the conversation column, starting below the session row so the session row spans the full width.
@@ -12275,7 +12632,7 @@ export function AgentWorkspaceAdvancedPage({
                   onStartInteraction={(contact, channel, phone, skillId) =>
                     handleStartCall({ contact, channel, phone, skillId })
                   }
-                  tabs={AGENT_WORKSPACE_CUSTOMER_PANEL_TABS}
+                  tabs={PHASE1_CUSTOMER_PANEL_TABS}
                   onAddToast={addToast}
                   // Per explicit request ("hide the next/prev in the
                   // customer info cards for advanced and premium in the
@@ -12775,6 +13132,9 @@ export function AgentWorkspaceAdvancedPage({
                   onMouseEnter={onSidePanelHoverStart}
                   onMouseLeave={sidePanelResizing ? undefined : onSidePanelHoverEnd}
                   customerName={activeInteraction.customerName}
+                  onViewExperienceMemory={
+                    activeInteraction.id === LUCAS_THOMAS_ID || activeInteraction.id === MARCUS_WEBB_ID || isColdCallId(activeInteraction.id) ? () => openExperienceMemoryInSidePanel() : undefined
+                  }
                   recordId={activeInteraction.customerId}
                   channels={activeInteraction.threads}
                   startedFresh={activeInteraction.startedFresh}
@@ -12785,11 +13145,11 @@ export function AgentWorkspaceAdvancedPage({
                   // (`activeInteractionIsRealCustomer`, see that const's own
                   // doc comment above). An interaction WITH a real customer
                   // record keeps this tier's normal reduced tab set
-                  // (`AGENT_WORKSPACE_CUSTOMER_PANEL_TABS` — unlike
+                  // (`PHASE1_CUSTOMER_PANEL_TABS` — unlike
                   // Premium, this tier never used the full `CUSTOMER_PANEL_TABS`
                   // set here, so that's what "real customer" keeps, not the
                   // full set).
-                  tabs={activeInteractionIsRealCustomer ? AGENT_WORKSPACE_CUSTOMER_PANEL_TABS : (["Detail"] as const)}
+                  tabs={activeInteractionIsRealCustomer ? PHASE1_CUSTOMER_PANEL_TABS : (["Detail"] as const)}
                   onOpenHistoryConversation={(entry) =>
                     setHistoryConversationTab({ interactionId: activeInteraction.id, entry, active: true })
                   }
@@ -12976,9 +13336,9 @@ export function AgentWorkspaceAdvancedPage({
                         </div>
                       )
                       : (
-                        <TabList className="px-4">
+                        <TabList className="px-4" overflowMenu overflowBreakpoint="compact">
                           {(panelVoiceThread
-                            ? (["Details", "Transcript", "Session Details"] as const)
+                            ? (["Details", "Interaction History", "Transcript"] as const)
                             : (["Details", "Session Details"] as const)
                           ).map((label) => (
                             <Tab
@@ -13057,6 +13417,23 @@ export function AgentWorkspaceAdvancedPage({
                         </div>
                       ) : (
                         <InteractionTranscript
+                          journeySummaryCard={
+                            showCenterJourneySummary && customerContextOverviewInfo?.realTimeSummary ? (
+                              <div className="w-full px-6 pt-2">
+                                <JourneySummaryCard
+                                  summary={customerContextOverviewInfo.realTimeSummary}
+                                  statusLabel="Active today"
+                                  subhead="3 interactions · today"
+                                  showDetail={false}
+                                  onViewMemory={() => openExperienceMemoryInSidePanel()}
+                                />
+                              </div>
+                            ) : undefined
+                          }
+                          // Phase 1 hides every add-person / consult / transfer control on the session row.
+                          showSessionConsultTransferAndAddParticipant={false}
+                          showSessionTransfer={false}
+                                        showSessionVoiceStatusTag
  hideAiActions={hideAiActions}
                           hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                           channelType={channelPreviewThread.type}
@@ -13106,7 +13483,13 @@ export function AgentWorkspaceAdvancedPage({
                       <div className="animate-in fade-in-0 duration-200">
                         {customerInfoOverlayContent.body}
                       </div>
-                    ) : customerPanelActiveTab === "Transcript" && panelVoiceThread ? (
+                    ) : customerPanelActiveTab === "Interaction History" ? (
+                                      <CustomerInteractionHistoryPanel
+                                        customerName={activeInteraction.customerName}
+                                        recordId={activeInteraction.customerId ?? activeInteraction.id}
+                                        channels={activeInteraction.threads}
+                                      />
+                                    ) : customerPanelActiveTab === "Transcript" && panelVoiceThread ? (
                       // A fresh `InteractionTranscript` instance, same as
                       // this tab always rendered back when it lived in the
                       // separate "Session Details" overlay — see that
@@ -13114,6 +13497,10 @@ export function AgentWorkspaceAdvancedPage({
                       // for the full "why a second instance, not the main
                       // column's own".
                       <InteractionTranscript
+                        // Phase 1 hides every add-person / consult / transfer control on the session row.
+                        showSessionConsultTransferAndAddParticipant={false}
+                        showSessionTransfer={false}
+                                        showSessionVoiceStatusTag
  hideAiActions={hideAiActions}
                         hideMockFollowUpMessages={activeInteraction.id === LUCAS_THOMAS_ID}
                         channelType="voice"
@@ -13147,6 +13534,8 @@ export function AgentWorkspaceAdvancedPage({
                     ) : (
                       <DetailsPanelAccordions
  aiFeed={aiInPanel ? renderAiPanelFeed() : undefined}
+ showArtifacts={false}
+ showSnapshot={false}
  artifacts={panelArtifacts}
  onOpenArtifact={reopenPanelArtifact}
  onViewAllArtifacts={() => setCustomerPanelActiveTab("Artifacts")}
@@ -13171,7 +13560,6 @@ export function AgentWorkspaceAdvancedPage({
                         // `realTimeSummaryUpdatedLabel` — see that state's
                         // own doc comment above (near `clockTick`) for how
                         // it's derived.
-                        showRealTimeSummary
                         realTimeSummaryUpdatedLabel={realTimeSummaryUpdatedLabel}
                         onViewCustomerInfo={
                           activeInteractionIsRealCustomer ? focusCustomerPanelTab : undefined
@@ -13462,209 +13850,7 @@ export function AgentWorkspaceAdvancedPage({
               sit for a chat channel — see that composer's own doc comment
               for the "why nothing renders there for voice today" this
               reuses). */}
-          {liveVoiceCallInteraction &&
-          liveVoiceCallThread &&
-          !(marcusWebbReviewing && liveVoiceCallInteraction.id === MARCUS_WEBB_ID) ? (
-            (voiceControlsAtTop ? (node: React.ReactNode) => createPortal(node, voiceSlotEl!) : (node: React.ReactNode) => node)(
-            <VoiceCallControls
-              // Per explicit follow-up request/reference screenshot, now
-              // that this bar sits directly on the page background instead
-              // of at the bottom of the transcript column: overrides this
-              // component's own default `bg-lyra-bg-surface-base px-4
-              // py-2` (wide) / `px-2 py-2` (compact) — both branches share
-              // one root node (see that node's own doc comment,
-              // agent-next-gen-voice-call-controls.tsx), so this one
-              // `className` reaches whichever is currently showing. No
-              // white card background, no left/right inset (flush with
-              // `Container`'s own edges), 8px top padding only (was 8px on
-              // every side) — `pt-2 pb-0` (not `py-0`) so top and bottom
-              // can differ; `cn`'s own tailwind-merge cleanly drops the
-              // conflicting defaults for all four (background + all three
-              // padding axes) rather than fighting them. `animate-in
-              // slide-in-from-bottom-4 fade-in-0 duration-200` per explicit
-              // follow-up request ("animate up the call controls / action
-              // bar when they are instantiated") — tailwindcss-animate's own
-              // entrance utilities, replaying on their own every time this
-              // mounts fresh (a real call starting, or `marcusWebbReviewing`
-              // switching back to `false`) without needing a `key`.
-              stacked={voiceControlsAtTop}
-              className={
-                voiceControlsAtTop
-                  ? "bg-transparent px-0 pt-0 pb-2 animate-in fade-in-0 duration-200"
-                  : "bg-transparent px-0 pt-2 pb-0 animate-in slide-in-from-bottom-4 fade-in-0 duration-200"
-              }
-              // Per explicit request ("hide the video button in v3 for now
-              // - keep it in phase 2"): re-using the same `showAddVideo`
-              // flag Agent Workspace 2.0 Phase 1 already established (see
-              // that prop's own doc comment, agent-next-gen-voice-call-
-              // controls.tsx) rather than a new one, since it's the exact
-              // same "not ready yet, coming back later" gate.
-              showAddVideo={false}
-              // Per explicit request ("when a call is placed on hold, add
-              // an on hold timer below the call timer in the call controls
-              // and in the interaction nav item") — same `Thread.
-              // heldByAgent`/`onHoldChange` wiring Agent Workspace 2.0's
-              // own identical call site already established (see that
-              // field's own doc comment, agent-next-gen-interaction-
-              // dashboard.tsx), plus the new `heldSinceTick` companion
-              // field (same file) this request adds, set/cleared in
-              // lockstep with `heldByAgent` right here so
-              // `onHoldElapsedSeconds` below always has a real start point
-              // to diff `clockTick` against whenever `onHold` is true.
-              onHold={liveVoiceCallThread.heldByAgent}
-              onHoldChange={(next) => {
-                setInteractions((prev) =>
-                  prev.map((interaction) =>
-                    interaction.id === liveVoiceCallInteraction.id
-                      ? {
-                          ...interaction,
-                          threads: interaction.threads.map((c) =>
-                            c.id === liveVoiceCallThread.id
-                              ? { ...c, heldByAgent: next, heldSinceTick: next ? clockTick : undefined }
-                              : c
-                          ),
-                        }
-                      : interaction
-                  )
-                );
-              }}
-              onHoldElapsedSeconds={
-                liveVoiceCallThread.heldSinceTick !== undefined
-                  ? clockTick - liveVoiceCallThread.heldSinceTick
-                  : undefined
-              }
-              onHangUp={() => {
-                const endedInteractionId = liveVoiceCallInteraction.id;
-                const endedThreadKey = liveVoiceCallThread.id ?? liveVoiceCallThread.type ?? "channel";
-                // Lucas's call is placed from his chat: the chat stays the main content (and the outcome is logged against it) until the assignment is dismissed.
-                const lucasChatThread =
-                  endedInteractionId === LUCAS_THOMAS_ID
-                    ? liveVoiceCallInteraction.threads.find((t) => t.type === "chat")
-                    : undefined;
-                const outcomeThreadKey = lucasChatThread ? (lucasChatThread.id ?? lucasChatThread.type) : endedThreadKey;
-                setInteractions((prev) =>
-                  prev.map((i) =>
-                    i.id === endedInteractionId
-                      ? {
-                          ...i,
-                          voiceCallEnded: true,
-                          // Per explicit request ("when a call is ended,
-                          // open the outcome menu ... for the active
-                          // contact"): force the tab bar onto the voice
-                          // channel that just ended, regardless of
-                          // whichever channel tab happened to be selected
-                          // — otherwise `activeChannelOutcomeKey` below
-                          // (built from whatever tab IS selected) wouldn't
-                          // match the outcome popover this opens for the
-                          // voice channel specifically, and it would
-                          // silently fail to show.
-                          currentThreadId: outcomeThreadKey,
-                          // Lucas's call row leaves the nav card on hang-up; only the chat remains.
-                          ...(lucasChatThread ? { threads: i.threads.filter((t) => t.type !== "voice") } : {}),
-                        }
-                      : i
-                  )
-                );
-                setVoiceVideoWindowOpen(false);
-                setVoiceVideoFullScreen(false);
-                // A call that's ended should never leave `marcusWebbReviewing`
-                // stuck `true` for next time — see that state's own doc
-                // comment (above, with the rest of the Marcus Webb state).
-                if (endedInteractionId === MARCUS_WEBB_ID) setMarcusWebbReviewing(false);
-                // Per explicit request: ending a call opens the Log
-                // Outcome popover for that call's session row — navigating
-                // back to it first (same `switchActiveInteraction` every
-                // other navigation path uses) if the agent isn't already
-                // on it, rather than opening a popover on a row that isn't
-                // even visible.
-                if (endedInteractionId !== activeInteractionId) {
-                  switchActiveInteraction(endedInteractionId);
-                }
-                handleOutcomeOpenChange(`${endedInteractionId}:${outcomeThreadKey}`, true, "transcript");
-              }}
-              elapsedSeconds={clockTick - liveVoiceCallThread.startTick}
-              onAddToast={addToast}
-              onToggleTranscript={
-                isViewingLiveVoiceCallInteraction
-                  ? () => {
-                      if (sidePanelOpen && customerPanelActiveTab === "Transcript") {
-                        setSidePanelOpen(false);
-                      } else {
-                        setCustomerPanelActiveTab("Transcript");
-                        setSidePanelOpen(true);
-                      }
-                    }
-                  : undefined
-              }
-              transcriptOpen={isViewingLiveVoiceCallInteraction && sidePanelOpen && customerPanelActiveTab === "Transcript"}
-              // Per explicit request: the Transcript trigger stays visible
-              // even while away from the interaction that owns this call
-              // (unlike Video, still hidden outright via `undefined` above)
-              // — clicking it opens a confirm `Popover` (inside
-              // `VoiceCallControls` itself, anchored to the trigger) asking
-              // whether to navigate back, rather than acting on the wrong
-              // interaction's `sidePanelOpen`/`customerPanelActiveTab`.
-              transcriptNeedsConfirm={!isViewingLiveVoiceCallInteraction}
-              onConfirmViewTranscript={() => {
-                if (!liveVoiceCallInteraction) return;
-                // Set BEFORE switching — see `pendingCustomerPanelTabRef`'s
-                // own doc comment for why a direct `setCustomerPanelActiveTab`
-                // call here gets silently overwritten back to "Details" by
-                // the interaction-switch reset effect a render later.
-                pendingCustomerPanelTabRef.current = "Transcript";
-                switchActiveInteraction(liveVoiceCallInteraction.id);
-                setSidePanelOpen(true);
-              }}
-              onToggleVideo={
-                isViewingLiveVoiceCallInteraction
-                  ? () =>
-                      setVoiceVideoWindowOpen((v) => {
-                        const next = !v;
-                        if (!next) setVoiceVideoFullScreen(false);
-                        return next;
-                      })
-                  : undefined
-              }
-              videoOpen={isViewingLiveVoiceCallInteraction && voiceVideoWindowOpen}
-              // Per explicit follow-up request/reference screenshot ("add
-              // the customer avatar. Add the name / number/email above the
-              // timer"): same fallback order `activeUnknownContactIdentifier`
-              // above already uses for "whatever we can display for this
-              // customer" — a real name first, then the human-readable
-              // address, then the raw dialed/typed value, then this card's
-              // own stable id as the last resort (there's always SOME
-              // string). `customerInitials` is intentionally left unpassed
-              // here — deriving real initials would duplicate lyra-ui's own
-              // unexported `getInitials` (interaction-nav-item.tsx) rather
-              // than reuse it, so for now every live call shows the generic
-              // white `User` fallback glyph the component already falls
-              // back to without it, matching the reference screenshot's own
-              // unmatched-quickdial-number example. Per explicit follow-up
-              // request ("avatars within the contact and call details
-              // should be the initials of the customer OR a customer
-              // avatar if no customer name is known"): now reuses this
-              // file's own `initialsFor` (already imported for the current
-              // agent's own avatar, above) the same way
-              // `buildCustomerContextOverviewInfo` derives
-              // `customerCard.avatarInitials` — gated on
-              // `liveVoiceCallInteractionIsRealCustomer` (just above) so an
-              // unidentified/ad-hoc caller's raw dialed number still falls
-              // back to the generic glyph instead of nonsense initials
-              // derived from digits.
-              customerLabel={
-                liveVoiceCallInteraction.customerName ??
-                liveVoiceCallThread.addressLabel ??
-                liveVoiceCallThread.value ??
-                liveVoiceCallInteraction.id
-              }
-              customerInitials={
-                liveVoiceCallInteractionIsRealCustomer && liveVoiceCallInteraction.customerName
-                  ? initialsFor(liveVoiceCallInteraction.customerName)
-                  : undefined
-              }
-            />
-            )
-          ) : null}
+          {voiceControlsPlacement === "bottom" && liveVoiceCallElement}
 
           {/* Shared single-container panel — float (CSS transitions, not
               keyframe animations — avoids compositor fill-mode flash).

@@ -34,7 +34,6 @@ import {
   Badge,
   QuickReplyVariableForm,
   QuickReplyMenu,
-  SuccessIconSolid,
   OutcomePanel,
   type TagVariant,
   type TagPickerOption,
@@ -79,6 +78,7 @@ import {
   AlertCircle,
   History,
   RefreshCw,
+  CircleCheckBig,
 } from "lucide-react";
 import {
   CURRENT_AGENT_FIRST_NAME,
@@ -1693,11 +1693,14 @@ export function TranscriptSessionSeparator({
   onCancelClose,
   messageCount,
   outcome,
+  hideOutcome,
   onDismiss,
   channelClosed,
   isCurrentSession,
   showActionCluster = true,
   showConsultTransferAndAddParticipant = true,
+  showTransfer = true,
+  showVoiceStatusTag = false,
   showKebabMenu = true,
   outcomeAfterStatus = false,
   // Per explicit follow-up request (Advanced only — "hide the add
@@ -1863,6 +1866,9 @@ showViewDetails = true,
    *  Outcome popover, since there's no real per-historical-session outcome
    *  state to back one. */
   outcome?: ChannelOutcomeConfig;
+  /** Hides the whole Outcome control (real popover or static fallback) —
+   *  used for an incoming call that hasn't been accepted yet. */
+  hideOutcome?: boolean;
   /** Real "Unassign & Dismiss" button, immediately right of the status tag
    *  — per explicit request. Same "current session only" scoping as
    *  `outcome` above (see `InteractionTranscript`'s own `onDismissChannel`
@@ -1949,6 +1955,11 @@ showViewDetails = true,
    *  hidden outright). Default `false` (every other call site keeps
    *  Transfer as its own standalone icon). */
   transferInKebabMenu?: boolean;
+  /** Hides the Transfer action (standalone icon and its kebab item) on this session row.
+   *  Voice calls set this false: Consult/Transfer lives in the voice call controls instead. */
+  showTransfer?: boolean;
+  /** Shows the session status tag for voice channels (Phase 1 only). Default `false`. */
+  showVoiceStatusTag?: boolean;
   /** Reorders this session row's status tag, kebab, and Outcome button to
    *  render in that exact sequence (status tag first, then kebab, then
    *  Outcome) — via flex `order-*` utilities on each element, same
@@ -2429,12 +2440,12 @@ showViewDetails?: boolean;
                 <UserPlus className="h-4 w-4" strokeWidth={1.5} />
               </Button>
             )}
-            {showConsultTransferAndAddParticipant && !transferInKebabMenu && !isClosed && !isNewThread && (
+            {showConsultTransferAndAddParticipant && showTransfer && !transferInKebabMenu && !isClosed && !isNewThread && (
               <Button variant="icon" size="icon-sm" title="Consult / Transfer" className="text-lyra-fg-secondary">
                 <TransferIcon />
               </Button>
             )}
-            {!isNewThread && (outcome && !isClosed ? (
+            {!isNewThread && !hideOutcome && (outcome && !isClosed ? (
               // Shared with the LeftNav's own `ChannelRow` Outcome button —
               // lyra-ui's `OutcomePanel` owns the Status/Tags/Disposition/
               // Summary form (and the Resolution dropdown's own local
@@ -2462,18 +2473,11 @@ showViewDetails?: boolean;
                       className={cn("gap-1.5 text-lyra-fg-default", outcomeAfterStatus && "order-2", statusAndKebabBeforeOutcome && "order-3")}
                       onClick={(e: React.MouseEvent) => e.stopPropagation()}
                     >
-                      {/* Per explicit request ("make the outcome check button
-                          a solid blue circle"): swaps the outline `CircleCheck`
-                          lucide icon for lyra-ui's own `SuccessIconSolid` (a
-                          filled circle + white checkmark, recolorable via
-                          `text-*` since its circle is `fill="currentColor"`)
-                          — same component `WarningIconSolid` a few hundred
-                          lines up already uses for its own solid badge. Kept
-                          the existing `text-lyra-status-info-strong` blue tint
-                          rather than switching to the icon's "success" green
-                          default, matching the blue this Outcome icon has
-                          always used. */}
-                      <SuccessIconSolid className="h-4 w-4 text-lyra-status-info-strong" />
+                      {/* Outlined `CircleCheckBig` at a heavier stroke in the lyra
+                          info-strong blue, matching the channel row's Outcome
+                          icon (outline keeps it distinct from the filled green
+                          availability check). */}
+                      <CircleCheckBig className="h-4 w-4 text-lyra-status-info-strong" strokeWidth={2.5} />
                       {/* Per explicit request: in the session row, Outcome is a
                           ghost button with a visible label next to the solid
                           blue check. The interactionNavItem / ChannelRow
@@ -2492,18 +2496,11 @@ showViewDetails?: boolean;
               // identically (no icon) rather than a static disabled one.
               !isClosed && (
                 <Button variant="ghost" size="sm" title="Outcome" disabled={controlsReadOnly} className={cn("gap-1.5 text-lyra-fg-default", outcomeAfterStatus && "order-2", statusAndKebabBeforeOutcome && "order-3")}>
-                  {/* Per explicit request ("make the outcome check button
-                      a solid blue circle"): swaps the outline `CircleCheck`
-                      lucide icon for lyra-ui's own `SuccessIconSolid` (a
-                      filled circle + white checkmark, recolorable via
-                      `text-*` since its circle is `fill="currentColor"`)
-                      — same component `WarningIconSolid` a few hundred
-                      lines up already uses for its own solid badge. Kept
-                      the existing `text-lyra-status-info-strong` blue tint
-                      rather than switching to the icon's "success" green
-                      default, matching the blue this Outcome icon has
-                      always used. */}
-                  <SuccessIconSolid className="h-4 w-4 text-lyra-status-info-strong" />
+                  {/* Outlined `CircleCheckBig` at a heavier stroke in the lyra
+                      info-strong blue, matching the channel row's Outcome
+                      icon (outline keeps it distinct from the filled green
+                      availability check). */}
+                  <CircleCheckBig className="h-4 w-4 text-lyra-status-info-strong" strokeWidth={2.5} />
                   <span>Outcome</span>
                 </Button>
               )
@@ -2542,7 +2539,7 @@ showViewDetails?: boolean;
                       // same prop) into this menu instead, leading its item
                       // list. Same unwired `onClick: () => {}` as every other
                       // row here.
-                      ...(transferInKebabMenu
+                      ...(transferInKebabMenu && showTransfer
                         ? [
                             {
                               id: "consult-transfer",
@@ -2593,7 +2590,7 @@ showViewDetails?: boolean;
                 the one piece of the cluster that stayed visible regardless
                 of `isNewThread` — a real, confirmed bug fixed here
                 alongside the header's own identical fix. */}
-            {!isNewThread && channelType !== "voice" && (
+            {!isNewThread && (channelType !== "voice" || showVoiceStatusTag) && (
               <ChannelStatusTag
                 status={session.status}
                 menuOpen={statusMenuOpen}
@@ -2867,6 +2864,7 @@ export function InteractionTranscript({
   onCurrentStatusChange,
   outcomeOpen,
   onOutcomeOpenChange,
+  hideOutcome,
   outcomeTags,
   onOutcomeTagsChange,
   outcomeDispositionCode,
@@ -2882,6 +2880,8 @@ export function InteractionTranscript({
   dimmed,
   showSessionActionCluster = true,
   showSessionConsultTransferAndAddParticipant = true,
+  showSessionTransfer = true,
+  showSessionVoiceStatusTag = false,
   showSessionKebabMenu = true,
   sessionOutcomeAfterStatus = false,
   showSessionAddParticipant = true,
@@ -2899,6 +2899,7 @@ export function InteractionTranscript({
   onWrapUpComplete,
   onSnapshotLink,
   autosummaryBlue = false,
+  journeySummaryCard,
   onViewSessionDetails,
   onToggleDetailsPanel,
   detailsPanelOpen = false,
@@ -3167,6 +3168,8 @@ export function InteractionTranscript({
    */
   outcomeOpen?: boolean;
   onOutcomeOpenChange?: (open: boolean) => void;
+  /** Hides the current session's Outcome control (see `TranscriptSessionSeparator`'s own `hideOutcome`). */
+  hideOutcome?: boolean;
   outcomeTags?: string[];
   onOutcomeTagsChange?: (tags: string[]) => void;
   outcomeDispositionCode?: string;
@@ -3228,6 +3231,10 @@ export function InteractionTranscript({
    *  `showConsultTransferAndAddParticipant` — see that prop's own doc
    *  comment. Default `true` (every other call site keeps both buttons). */
   showSessionConsultTransferAndAddParticipant?: boolean;
+  /** Hides the Transfer action on every session row (voice calls keep Consult/Transfer in the call controls). Default `true`. */
+  showSessionTransfer?: boolean;
+  /** Passed to every session separator: shows the voice status tag (Phase 1). Default `false`. */
+  showSessionVoiceStatusTag?: boolean;
   /** Passed straight through to every `TranscriptSessionSeparator` below as
    *  `showKebabMenu` — see that prop's own doc comment. Default `true`
    *  (every other call site keeps the kebab). */
@@ -3301,6 +3308,8 @@ export function InteractionTranscript({
   onSnapshotLink?: (key: string) => void;
   /** Blue (info) Autosummary header instead of purple — used for the Marcus Webb and Lucas Thomas assignments. */
   autosummaryBlue?: boolean;
+  /** Rendered directly under the Autosummary block (Phase 1: the Journey Summary card for the demo cases). Hidden together with the Autosummary by `hideAiActions`. */
+  journeySummaryCard?: React.ReactNode;
   /** Fires when "View Details" is clicked on any session row (each
    *  `TranscriptSessionSeparator`'s own `onViewDetails`, per explicit
    *  request that it stop expanding `TranscriptSessionDetails` inline and
@@ -3612,8 +3621,9 @@ export function InteractionTranscript({
   const renderContactOverviewBlock = () => (
     <AiActionCollapse hidden={hideAiActions}>{renderContactOverviewBlockInner()}</AiActionCollapse>
   );
-  const renderContactOverviewBlockInner = () =>
-    customerContextOverview ? (
+  const renderContactOverviewBlockInner = () => (
+    <>
+    {customerContextOverview ? (
       <CustomerContextOverview
         customerName={displayName}
         customerCard={customerContextOverview.customerCard}
@@ -3658,7 +3668,10 @@ export function InteractionTranscript({
           onLaunchPreviousAgentInteraction={onLaunchPreviousAgentInteraction}
         />
       )
-    );
+    )}
+    {journeySummaryCard}
+    </>
+  );
 
   // Local, per-session tag state — removing/adding a tag on one message
   // shouldn't touch any other message's tags (in this session or any
@@ -3742,7 +3755,7 @@ export function InteractionTranscript({
   // popover can never actually open to override anything in the first
   // place.
   const getSessionStatus = (session: Contact) =>
-    session.id === lastSessionId ? currentStatus ?? session.status : "Closed";
+    session.id === lastSessionId ? currentStatus ?? (channelType === "voice" && showSessionVoiceStatusTag ? "Open" : session.status) : "Closed";
 
   // Reports the current session to `onCurrentSessionChange` (see that
   // prop's own doc comment) any time it actually changes — keyed on
@@ -4298,6 +4311,7 @@ export function InteractionTranscript({
                   // for the "Status" field, same as the LeftNav's
                   // `ChannelRow` Outcome button does for this same channel's
                   // own `interaction.channelStatuses` entry/`handleInteractionStatusChange`.
+                  hideOutcome={hideOutcome && session.id === lastSessionId}
                   outcome={
                     session.id === lastSessionId && outcomeOpen !== undefined
                       ? {
@@ -4351,6 +4365,8 @@ export function InteractionTranscript({
                   isCurrentSession={session.id === lastSessionId}
                   showActionCluster={showSessionActionCluster}
                   showConsultTransferAndAddParticipant={showSessionConsultTransferAndAddParticipant}
+                  showTransfer={showSessionTransfer}
+                  showVoiceStatusTag={showSessionVoiceStatusTag}
                   showKebabMenu={showSessionKebabMenu}
                   outcomeAfterStatus={sessionOutcomeAfterStatus}
                   showAddParticipant={showSessionAddParticipant}

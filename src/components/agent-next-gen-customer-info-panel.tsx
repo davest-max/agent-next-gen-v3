@@ -521,7 +521,7 @@ export function buildCopilotSummary(customerName: string | undefined, recordId: 
 // together — this tab has no separate internal key distinct from its
 // display label the way the Search panel's own "interactions" sub-tab
 // does).
-export const CUSTOMER_PANEL_TABS = ["Copilot", "Overview", "Contacts", "Detail", "Directory", "Tasks", "Notes", "Accounts", "Tickets"] as const;
+export const CUSTOMER_PANEL_TABS = ["Copilot", "Overview", "Contacts", "Detail", "Directory", "Tasks", "Notes", "Accounts", "Tickets", "Interaction History"] as const;
 export type CustomerPanelTabLabel = (typeof CUSTOMER_PANEL_TABS)[number];
 
 // Agent Workspace 2.0's own reduced Customer Information tab set — per
@@ -536,6 +536,9 @@ export type CustomerPanelTabLabel = (typeof CUSTOMER_PANEL_TABS)[number];
 // unaffected — its own call sites pass the full `CUSTOMER_PANEL_TABS` list
 // unchanged.
 export const AGENT_WORKSPACE_CUSTOMER_PANEL_TABS: CustomerPanelTabLabel[] = ["Overview", "Copilot", "Detail", "Notes"];
+
+/** Phase 1 right-panel tabs: no Copilot (Copilot content lives in the center panel), plus Interaction History last. */
+export const PHASE1_CUSTOMER_PANEL_TABS: CustomerPanelTabLabel[] = ["Overview", "Detail", "Notes", "Interaction History"];
 
 // Temporarily hides the Overview tab's "Ask about this customer..."
 // `AIInput` footer, AND (per a later explicit follow-up — "hide the ask
@@ -2064,9 +2067,69 @@ export function CopilotTabContent({ summary, extra }: { summary: CopilotSummary;
   );
 }
 
+/** Right-panel body for the "Interaction History" tab on any customer (voice or chat).
+ *  Builds this customer's history from the same synthesized entries the Contacts tab uses. */
+export function CustomerInteractionHistoryPanel({
+  customerName,
+  recordId,
+  channels,
+}: {
+  customerName?: string;
+  recordId: string;
+  channels: Thread[];
+}) {
+  const entries = useMemo(
+    () => buildCustomerHistoryEntries(customerName, recordId, channels ?? []),
+    [customerName, recordId, channels]
+  );
+  return <InteractionHistoryList entries={entries} />;
+}
+
+/** Phase 1 "Interaction History" tab: one brief row per past contact with this
+ *  customer (the same synthesized history the Contacts tab already uses). A row
+ *  expands inline to that contact's conversation or call/email notes. */
+export function InteractionHistoryList({ entries }: { entries: CustomerHistorySessionEntry[] }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  if (entries.length === 0) {
+    return <p className="px-4 py-6 lyra-body-md text-lyra-fg-secondary">No past interactions yet.</p>;
+  }
+  return (
+    <ul className="flex flex-col">
+      {entries.map((entry) => {
+        const isOpen = openId === entry.id;
+        return (
+          <li key={entry.id} className="border-b border-lyra-border-subtle last:border-b-0">
+            <Button
+              variant="ghost"
+              aria-expanded={isOpen}
+              onClick={() => setOpenId(isOpen ? null : entry.id)}
+              className="h-auto w-full flex-col items-stretch gap-1 px-4 py-3 text-left"
+            >
+              <span className="flex w-full items-center gap-2">
+                <CustomerHistoryChannelIcon channelType={entry.channelType} direction={entry.direction} />
+                <span className="lyra-body-md-emphasis text-lyra-fg-default">{entry.typeLabel}</span>
+                <span className="ml-auto lyra-body-sm text-lyra-fg-secondary whitespace-nowrap">{entry.timestampDisplay}</span>
+                <ChevronRight className={cn("h-4 w-4 shrink-0 text-lyra-fg-secondary transition-transform", isOpen && "rotate-90")} strokeWidth={1.5} aria-hidden="true" />
+              </span>
+              <span className="lyra-body-sm text-lyra-fg-secondary">{entry.agentName}</span>
+              <span className="lyra-body-sm text-lyra-fg-default line-clamp-1">{entry.conversationSummary}</span>
+            </Button>
+            {isOpen && (
+              <div className="animate-in fade-in-0 duration-200 pb-3">
+                <CustomerHistoryConversationContent entry={entry} />
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function CustomerInformationPanelBody({
   activeTab,
   customerName,
+  onViewExperienceMemory,
   latestInteraction,
   latestNote,
   copilotSummary,
@@ -2091,6 +2154,8 @@ export function CustomerInformationPanelBody({
    *  the interaction space (record header), not inside this panel. Only
    *  the real side panel passes it; the hover preview doesn't. */
   onOpenConversation?: (entry: CustomerHistorySessionEntry) => void;
+  /** Phase 1: opens Experience Memory in the right panel. Shown as a link on the Overview tab. */
+  onViewExperienceMemory?: () => void;
   /**
    * Overview's "View All Contacts" button (Latest Interaction
    * accordion, directly below "Open Conversation") — switches THIS SAME
@@ -2386,6 +2451,11 @@ export function CustomerInformationPanelBody({
           above it. */}
       {activeTab === CUSTOMER_PANEL_TABS.indexOf("Overview") && (
         <div className="px-4 py-3 flex flex-col gap-4">
+          {onViewExperienceMemory && (
+            <Link onClick={onViewExperienceMemory} className="lyra-body-md text-lyra-fg-link text-left hover:underline w-fit">
+              View Experience Memory
+            </Link>
+          )}
           {/* Customer Overview now sits directly LEFT of a stacked Latest
               Interaction/Latest Note column (per explicit request) — was a
               full-width block on its own row above that pair, back when
@@ -2785,6 +2855,10 @@ export function CustomerInformationPanelBody({
 
       {activeTab === CUSTOMER_PANEL_TABS.indexOf("Copilot") && (
         <CopilotTabContent summary={copilotSummary} extra={copilotExtra} />
+      )}
+
+      {activeTab === CUSTOMER_PANEL_TABS.indexOf("Interaction History") && recordId && (
+        <InteractionHistoryList entries={customerHistoryEntries} />
       )}
 
       {activeTab === CUSTOMER_PANEL_TABS.indexOf("Contacts") && recordId && (
@@ -3617,6 +3691,8 @@ export function DetailsPanelAccordions({
   customerName,
   customerContextOverview,
   showCustomerContextOverview = true,
+  showSnapshot = true,
+  showDetailedSummary = true,
   showRealTimeSummary = false,
   realTimeSummaryUpdatedLabel,
   onViewExperienceMemory,
@@ -3627,9 +3703,12 @@ export function DetailsPanelAccordions({
   onOpenArtifact,
   onViewAllArtifacts,
   aiFeed,
+  showArtifacts = true,
 }: {
   /** "AI in panel" mode: the AI cards/interstitials (see `AiActionsFeed`), shown below the original cards. */
   aiFeed?: React.ReactNode;
+  /** Set false to hide the Artifacts card entirely (Phase 1 keeps the panel for customer info only). Default `true`. */
+  showArtifacts?: boolean;
   /** Fired by "View All" (only shown when more than 10 artifacts are listed). */
   onViewAllArtifacts?: () => void;
   /** Side panels the agent has opened on this interaction — listed as links in the Artifacts card; clicking re-opens one. */
@@ -3670,6 +3749,10 @@ export function DetailsPanelAccordions({
    *  `showCustomerDetails` now that this section is `CustomerContextOverview`
    *  cards rather than the old field-list "Customer Details" accordion. */
   showCustomerContextOverview?: boolean;
+  /** Set false to hide the "Autosummary" snapshot inside Contact Details (Phase 1: summaries live in the center panel). Default `true`. */
+  showSnapshot?: boolean;
+  /** Set false to hide the duplicate summary paragraphs inside Customer Info (Phase 1: the center Autosummary carries them). Default `true`. */
+  showDetailedSummary?: boolean;
   /** Wired to the SAME docked Customer Information panel the main Contact
    *  Overview's own "View customer info" link opens (see each page's own
    *  `onViewCustomerInfo` render-site doc comment) — omit to hide the link
@@ -3752,15 +3835,22 @@ export function DetailsPanelAccordions({
           Link to existing customer
         </Button>
       )}
+      {/* Experience Memory sits above Customer Overview, same spot as the Overview tab. */}
+      {onViewExperienceMemory && (
+        <Link onClick={onViewExperienceMemory} className="lyra-body-md text-lyra-fg-link text-left hover:underline w-fit">
+          View Experience Memory
+        </Link>
+      )}
       {showCustomerContextOverview && customerContextOverview && (
         <CustomerContextOverview
           customerName={customerName ?? ""}
           customerCard={customerContextOverview.customerCard}
           snapshot={customerContextOverview.snapshot}
+          showContactSnapshot={showSnapshot}
           // Per explicit request ("put the customer summary content inside
           // the customer profile accordion") — see `detailedSummary`'s own
           // doc comment (lyra-ui/contact-overview.tsx) for what this renders.
-          detailedSummary={customerContextOverview.detailedSummary}
+          detailedSummary={showDetailedSummary ? customerContextOverview.detailedSummary : undefined}
           // See `showRealTimeSummary`'s own doc comment above —
           // `customerContextOverview.realTimeSummary` is the SAME
           // per-contact facts `snapshot` (just above) already carries,
@@ -3785,11 +3875,12 @@ export function DetailsPanelAccordions({
           className="pt-0"
         />
       )}
-      {/* Artifacts is now the lyra-ui `AICard` (blue, accordion) — per
+      {showArtifacts && (
+      /* Artifacts is now the lyra-ui `AICard` (blue, accordion) — per
           explicit request to match the lyra-ui AICards. Still open by
           default (`defaultOpen`; `key={activeInteractionId}` on
           `DetailsPanelAccordions` remounts it per contact) and keeps the
-          same list/empty-state/"View All" behavior as before. */}
+          same list/empty-state/"View All" behavior as before. */
       <div
         className={cn(
           "transition-all duration-700 ease-out",
@@ -3826,6 +3917,7 @@ export function DetailsPanelAccordions({
           </div>
         </AICard>
       </div>
+      )}
       {/* "AI in panel" mode: the AI cards/interstitials sit BELOW the
           original three items (Customer Info, Journey Summary, Artifacts). */}
       {aiFeed}
@@ -3878,6 +3970,7 @@ export function DetailsPanelAccordions({
    a close/reopen too). */
 export function useCustomerDetailsInteriorPanel({
   customerName,
+  onViewExperienceMemory,
   recordId,
   channels,
   tabs,
@@ -3892,6 +3985,8 @@ export function useCustomerDetailsInteriorPanel({
   copilotExtra,
 }: {
   customerName?: string;
+  /** Phase 1: opens Experience Memory in the right panel (Overview tab link). */
+  onViewExperienceMemory?: () => void;
   recordId: string;
   channels: Thread[];
   tabs: readonly CustomerPanelTabLabel[];
@@ -4041,6 +4136,7 @@ export function useCustomerDetailsInteriorPanel({
       <CustomerInformationPanelBody
         activeTab={activeTab}
         customerName={customerName}
+        onViewExperienceMemory={onViewExperienceMemory}
         latestInteraction={latestInteraction}
         latestNote={latestNote}
         copilotSummary={copilotSummary}
@@ -4126,6 +4222,7 @@ export function CustomerInformationSidePanel({
   onMouseEnter,
   onMouseLeave,
   customerName,
+  onViewExperienceMemory,
   recordId,
   channels,
   startedFresh,
@@ -4177,6 +4274,8 @@ export function CustomerInformationSidePanel({
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
   customerName?: string;
+  /** Phase 1: opens Experience Memory in the right panel (Overview tab link). */
+  onViewExperienceMemory?: () => void;
   recordId: string;
   channels: Thread[];
   /** This interaction's own `Interaction.startedFresh` — see that
@@ -4813,6 +4912,7 @@ export function CustomerInformationSidePanel({
         <CustomerInformationPanelBody
           activeTab={activeTab}
           customerName={customerName}
+          onViewExperienceMemory={onViewExperienceMemory}
           latestInteraction={latestInteraction}
           latestNote={latestNote}
           copilotSummary={copilotSummary}
