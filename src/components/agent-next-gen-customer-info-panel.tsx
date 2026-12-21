@@ -3627,9 +3627,12 @@ export function DetailsPanelAccordions({
   onOpenArtifact,
   onViewAllArtifacts,
   aiFeed,
+  showArtifacts = true,
 }: {
   /** "AI in panel" mode: the AI cards/interstitials (see `AiActionsFeed`), shown below the original cards. */
   aiFeed?: React.ReactNode;
+  /** Set false to hide the Artifacts card entirely (Phase 1 keeps the panel for customer info only). Default `true`. */
+  showArtifacts?: boolean;
   /** Fired by "View All" (only shown when more than 10 artifacts are listed). */
   onViewAllArtifacts?: () => void;
   /** Side panels the agent has opened on this interaction — listed as links in the Artifacts card; clicking re-opens one. */
@@ -3785,11 +3788,12 @@ export function DetailsPanelAccordions({
           className="pt-0"
         />
       )}
-      {/* Artifacts is now the lyra-ui `AICard` (blue, accordion) — per
+      {showArtifacts && (
+      /* Artifacts is now the lyra-ui `AICard` (blue, accordion) — per
           explicit request to match the lyra-ui AICards. Still open by
           default (`defaultOpen`; `key={activeInteractionId}` on
           `DetailsPanelAccordions` remounts it per contact) and keeps the
-          same list/empty-state/"View All" behavior as before. */}
+          same list/empty-state/"View All" behavior as before. */
       <div
         className={cn(
           "transition-all duration-700 ease-out",
@@ -3826,6 +3830,7 @@ export function DetailsPanelAccordions({
           </div>
         </AICard>
       </div>
+      )}
       {/* "AI in panel" mode: the AI cards/interstitials sit BELOW the
           original three items (Customer Info, Journey Summary, Artifacts). */}
       {aiFeed}

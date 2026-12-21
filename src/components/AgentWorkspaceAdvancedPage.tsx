@@ -454,6 +454,8 @@ function extractPriorContactInfo(entry: ContactHistoryEntry | undefined): Custom
 // a named `const` (not a literal `false` at the use site, which trips
 // `no-constant-binary-expression`) so it comes back with a one-line flip.
 const SHOW_CHANNEL_TOGGLE_GROUP = false;
+/** Phase 1 right panel: the Journey Summary AI card is hidden (kept in code). */
+const SHOW_JOURNEY_SUMMARY = false;
 // Per explicit request ("hide the '+' add channel button in the contact
 // page header - this will only have inbound/outbound voice capabilities"),
 // later broadened by an explicit follow-up ("hide the '+' add icon button
@@ -3920,6 +3922,7 @@ export function AgentWorkspaceAdvancedPage({
                               subhead={activeInteraction.id === LUCAS_THOMAS_ID ? realTimeSummaryUpdatedLabel : "Updated 2:14 PM"}
                             />
                           </div>
+                          {SHOW_JOURNEY_SUMMARY && (
                           <div className="w-full max-w-[350px]">
                             {activeInteraction.id === LUCAS_THOMAS_ID ? (
                               <JourneySummaryCard
@@ -3946,6 +3949,7 @@ export function AgentWorkspaceAdvancedPage({
                             />
                             )}
                           </div>
+                          )}
                               </>
     );
   };
@@ -11446,6 +11450,7 @@ export function AgentWorkspaceAdvancedPage({
                                     ) : (
                                       <DetailsPanelAccordions
  aiFeed={aiInPanel ? renderAiPanelFeed() : undefined}
+ showArtifacts={false}
  artifacts={panelArtifacts}
  onOpenArtifact={(id: string) => {
  // Opening an artifact from the hover preview closes the popover to make room for the side panel.
@@ -13464,6 +13469,7 @@ export function AgentWorkspaceAdvancedPage({
                     ) : (
                       <DetailsPanelAccordions
  aiFeed={aiInPanel ? renderAiPanelFeed() : undefined}
+ showArtifacts={false}
  artifacts={panelArtifacts}
  onOpenArtifact={reopenPanelArtifact}
  onViewAllArtifacts={() => setCustomerPanelActiveTab("Artifacts")}
