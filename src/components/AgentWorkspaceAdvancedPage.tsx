@@ -11378,7 +11378,7 @@ export function AgentWorkspaceAdvancedPage({
                                     tabs={
                                       (activeInteraction.id === MAYA_CHEN_CALL_ID || activeInteraction.id === LUCAS_THOMAS_ID) ? customerInfoOverlayContent.headerTabs : <TabList className="px-4">
                                         {(panelVoiceThread
-                                          ? (["Details", "Transcript", "Session Details"] as const)
+                                          ? (["Details", "Transcript"] as const)
                                           : (["Details", "Session Details"] as const)
                                         ).map((label) => (
                                           <Tab
@@ -11716,6 +11716,8 @@ export function AgentWorkspaceAdvancedPage({
                           // all (`showViewDetails` defaults `true` here,
                           // unlike every other call site on this page).
                           viewDetailsLabel="Session Details"
+                          // Voice calls have no session details to open: hide the link and its divider.
+                          showViewDetails={activeChannel?.type !== "voice"}
                           skillLabel={activeChannel?.preview}
                           // Per-Thread — see `Thread.startedFresh`'s own doc
                           // comment for why this reads the ACTIVE channel's
@@ -13287,7 +13289,7 @@ export function AgentWorkspaceAdvancedPage({
                       : (
                         <TabList className="px-4">
                           {(panelVoiceThread
-                            ? (["Details", "Transcript", "Session Details"] as const)
+                            ? (["Details", "Transcript"] as const)
                             : (["Details", "Session Details"] as const)
                           ).map((label) => (
                             <Tab
